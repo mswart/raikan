@@ -4,6 +4,7 @@
 
 pub mod explain;
 pub mod load;
+pub mod notes;
 pub mod report;
 pub mod text;
 pub mod web;

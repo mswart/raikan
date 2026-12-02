@@ -40,6 +40,14 @@ H-Group level (default 10); `RAIKAN_SEARCH=fast|full` turns on the search (defau
 see below). It uses Hanabi Live's current lobby and game-event protocol; spectators
 and replay viewers do not send moves.
 
+While it plays, the bot writes its knowledge as card notes, visible in the replay: each
+clued, finessed (`[f]`), chop-moved (`[cm]`) or known-trash (`[kt]`) card gets a history
+such as `t3: [r1,y1] | t7: [f] [r1]`. Each entry is stamped with the turn whose action
+changed it, so the first entry shows when the card first carried knowledge. Teammates'
+cards show what the holder knows, as the bot models it. hanab.live shows the last entry
+on the card face. It keeps 300 characters of a note, so a longer history drops its
+middle entries. `RAIKAN_NOTES=0` turns the notes off.
+
 The client follows the [November 14, 2026 protocol contracts](https://github.com/Hanabi-Live/hanabi-live/tree/1701eb99677f/server/protocol/src).
 WebSocket requests use JSON frames with request IDs and correlated replies.
 The client loads game setup after `tableJoined`, applies each batch of live

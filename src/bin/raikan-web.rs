@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use raikan::adapters::explain::PlanTable;
+use raikan::adapters::notes::NoteLog;
 use raikan::adapters::text::{self, Names};
 use raikan::adapters::web::{self, Hub, LiveDecision, Session};
 use raikan::agent::{Agent, BotAgent, Config};
@@ -80,8 +81,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         web,
         games_started: 0,
         interrupted: None,
+        notes: notes_enabled(std::env::var("RAIKAN_NOTES").ok().as_deref()),
     };
     Ok(client.run()?)
+}
+
+/// Card notes are on unless `RAIKAN_NOTES` is `0`, `off`, `false` or `no`.
+fn notes_enabled(setting: Option<&str>) -> bool {
+    !setting.is_some_and(|value| {
+        ["0", "off", "false", "no"].contains(&value.trim().to_ascii_lowercase().as_str())
+    })
 }
 
 type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
@@ -543,6 +552,25 @@ struct GameStateMessage {
     table_id: u64,
     events: Vec<GameAction>,
     phase: Option<GamePhase>,
+    /// The notes we may see: a player of a running game sees only their own.
+    #[serde(default)]
+    notes: Vec<AuthorNotes>,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+struct AuthorNotes {
+    username: String,
+    /// One note per card order.
+    notes: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+struct NoteMessage {
+    table_id: u64,
+    order: u8,
+    text: String,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -792,6 +820,8 @@ struct HanabClient {
     /// The last game left before it ended: reloading it (a reconnect) continues its web
     /// UI session.
     interrupted: Option<Interrupted>,
+    /// Write the bot's knowledge as card notes (`RAIKAN_NOTES`, default on).
+    notes: bool,
 }
 
 struct Interrupted {
@@ -1406,6 +1436,11 @@ impl HanabClient {
                 game.process_action(action);
                 self.game_actions.push(action.clone());
             }
+            // a reload: the server kept the notes we sent before
+            if let Some(ours) = state.notes.iter().find(|n| n.username == self.username) {
+                game.unsent_notes
+                    .retain(|order, text| ours.notes.get(*order as usize) != Some(text));
+            }
             match state.phase {
                 Some(GamePhase::Playing { pause }) => {
                     game.paused = pause.pausing_player_index.is_some();
@@ -1423,6 +1458,7 @@ impl HanabClient {
             // The server sends live events after this snapshot. gameLoaded
             // marks us connected and must still precede our opening move.
             self.send("gameLoaded", &serde_json::to_string(&table_id)?);
+            self.send_notes()?;
             self.publish();
             self.act()?;
         } else {
@@ -1447,6 +1483,7 @@ impl HanabClient {
                 game.process_action(&event);
                 self.game_actions.push(event);
             }
+            self.send_notes()?;
             self.publish();
             self.act()?;
         } else {
@@ -1516,6 +1553,27 @@ impl HanabClient {
                 std::thread::sleep(duration);
                 self.send("playerAction", &serde_json::to_string(&action)?);
             }
+        }
+        Ok(())
+    }
+
+    /// Send the card notes that changed since the last call, while we play a running game.
+    /// Otherwise they are dropped: the server takes notes only during the game.
+    fn send_notes(&mut self) -> Result<(), serde_json::Error> {
+        let Some(game) = &mut self.game else {
+            return Ok(());
+        };
+        let notes = std::mem::take(&mut game.unsent_notes);
+        if !self.notes || !game.is_live() || game.seat.is_none() {
+            return Ok(());
+        }
+        for (order, text) in notes {
+            let note = NoteMessage {
+                table_id: self.table_id as u64,
+                order,
+                text,
+            };
+            self.send("note", &serde_json::to_string(&note)?);
         }
         Ok(())
     }
@@ -1657,6 +1715,10 @@ struct HanabGame {
     can_act: bool,
     paused: bool,
     status: Status,
+    /// The bot's knowledge per card, as hanab.live notes.
+    notes: NoteLog,
+    /// Notes changed since they were last sent, by card order.
+    unsent_notes: BTreeMap<u8, String>,
 }
 
 impl HanabGame {
@@ -1673,6 +1735,7 @@ impl HanabGame {
             ));
         }
         let own_player = init.mode.our_player_index.unwrap_or(0);
+        let notes = NoteLog::new(&variant);
         let mut game = Self {
             player_names: init.player_names.clone(),
             hands: Vec::new(),
@@ -1693,6 +1756,8 @@ impl HanabGame {
             can_act: init.mode.kind == "playing" && init.mode.our_player_index.is_some(),
             paused: false,
             status: Status::default(),
+            notes,
+            unsent_notes: BTreeMap::new(),
         };
         game.reset();
         Ok(game)
@@ -1706,6 +1771,8 @@ impl HanabGame {
             .start(&self.variant, seats, Seat(self.own_player));
         // decisions stay: a reset reloads the same game
         self.history.clear();
+        self.notes = NoteLog::new(&self.variant);
+        self.unsent_notes.clear();
         self.state = GameState::new(&self.variant, seats);
         // New games contain only draw events: player zero must act before the server emits
         // its first turn event. Later history events override this opening turn, and the
@@ -1791,6 +1858,12 @@ impl HanabGame {
             .observe(&event.observed_by(Seat(self.own_player)));
         self.history.push(event);
         self.update_status();
+    }
+
+    fn update_notes(&mut self) {
+        for (card, text) in self.notes.update(self.agent.view()) {
+            self.unsent_notes.insert(card.0, text);
+        }
     }
 
     fn remove_from_hand(&mut self, player_index: u8, order: u8) -> bool {
@@ -1910,6 +1983,8 @@ impl HanabGame {
                 if let Some(seat) = current_player_index {
                     self.state.current = Seat(*seat);
                 }
+                // the move and its draw are in: what the move taught
+                self.update_notes();
             }
             GameAction::GameOver { end_condition } => {
                 self.current_player_index = None;
@@ -2125,6 +2200,7 @@ mod protocol_tests {
                 web: None,
                 games_started: 0,
                 interrupted: None,
+                notes: false,
             },
             server,
         )
@@ -3506,6 +3582,82 @@ mod protocol_tests {
         );
         bot.act().unwrap();
         assert_no_message(&mut server);
+    }
+
+    #[test]
+    fn notes_record_knowledge_per_turn_and_a_reload_resends_only_changed_ones() {
+        let (mut bot, mut server) = connection();
+        bot.notes = true;
+        bot.process_message(
+            "init",
+            &serde_json::to_string(&init(json!({"type":"playing","ourPlayerIndex":0}))).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(receive(&mut server, "gameStateLoad"), json!({"tableId":42}));
+        // We clued Alice's chop 1; then Alice clues our oldest and newest cards red.
+        let mut events = initial_events();
+        events.push(json!({"type":"clue","playerIndex":0,"receiverIndex":1,
+            "orders":[5],"clue":{"type":"rank","rank":1}}));
+        events.push(json!({"type":"turn","turn":1,"currentPlayerIndex":1}));
+        bot.process_message(
+            "gameState",
+            &json!({"tableId":42,"events":events}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(receive(&mut server, "gameLoaded"), json!({"tableId":42}));
+        let note = receive(&mut server, "note");
+        assert_eq!(
+            note,
+            json!({"tableId":42,"order":5,"text":"t1: [r1,y1,g1,b1,p1]"}),
+            "what Alice knows about her card"
+        );
+        assert_no_message(&mut server);
+
+        let red = json!({"type":"clue","playerIndex":1,"receiverIndex":0,
+            "orders":[0,4],"clue":{"type":"color","color":0}});
+        let turn = json!({"type":"turn","turn":2,"currentPlayerIndex":0});
+        bot.process_message(
+            "gameEvent",
+            &json!({"tableId":42,"events":[red, turn]}).to_string(),
+        )
+        .unwrap();
+        let mut sent = BTreeMap::new();
+        for _ in 0..2 {
+            let note = receive(&mut server, "note");
+            let text = note["text"].as_str().unwrap().to_owned();
+            assert!(text.starts_with("t2: [r"), "{text}");
+            sent.insert(note["order"].as_u64().unwrap(), text);
+        }
+        assert_eq!(sent.keys().copied().collect::<Vec<_>>(), vec![0, 4]);
+        receive(&mut server, "playerAction");
+
+        // A reload replays the history: the server still has these notes but one.
+        events.push(red);
+        events.push(turn);
+        let mut stored = vec![String::new(); 50];
+        stored[5] = "t1: [r1,y1,g1,b1,p1]".into();
+        stored[4] = sent[&4].clone();
+        bot.process_message(
+            "gameState",
+            &json!({"tableId":42,"events":events,
+                "notes":[{"username":"test bot","notes":stored,"spectator":false}]})
+            .to_string(),
+        )
+        .unwrap();
+        assert_eq!(receive(&mut server, "gameLoaded"), json!({"tableId":42}));
+        assert_eq!(
+            receive(&mut server, "note"),
+            json!({"tableId":42,"order":0,"text":sent[&0]})
+        );
+        receive(&mut server, "playerAction");
+    }
+
+    #[test]
+    fn notes_can_be_turned_off() {
+        assert!(notes_enabled(None));
+        assert!(notes_enabled(Some("1")));
+        assert!(!notes_enabled(Some("0")));
+        assert!(!notes_enabled(Some(" Off ")));
     }
 
     #[test]
