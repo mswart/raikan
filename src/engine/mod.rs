@@ -372,14 +372,6 @@ fn step_as(
                 identity: Some(identity),
                 success,
             });
-            if state.strikes >= 3 {
-                state.current = seat.after(1, state.num_seats);
-                state.status = Status::Over(EndReason::Strikeout);
-                events.push(Event::GameOver {
-                    reason: EndReason::Strikeout,
-                });
-                return events;
-            }
         }
         (Action::Clue { target, clue }, None) => {
             state.tokens -= tokens.clue_cost;
@@ -405,7 +397,13 @@ fn step_as(
 
     state.current = seat.after(1, state.num_seats);
 
-    if state.score(variant) == variant.max_score() {
+    // hanab.live draws the replacement before ending the game on the third strike
+    if state.strikes >= 3 {
+        state.status = Status::Over(EndReason::Strikeout);
+        events.push(Event::GameOver {
+            reason: EndReason::Strikeout,
+        });
+    } else if state.score(variant) == variant.max_score() {
         state.status = Status::Over(EndReason::Normal);
         events.push(Event::GameOver {
             reason: EndReason::Normal,
@@ -690,6 +688,7 @@ mod tests {
     fn three_strikes() {
         let (variant, mut state, world) = setup(2, 2);
         let mut strikes = 0;
+        let mut last = Events::new();
         while !state.is_over() {
             let seat = state.current;
             // play the first card that is not playable, otherwise give any legal clue
@@ -708,10 +707,21 @@ mod tests {
                     .find(|a| matches!(a, Action::Clue { .. }))
                     .unwrap(),
             };
-            step(&variant, &mut state, &world, action);
+            last = step(&variant, &mut state, &world, action);
         }
         assert_eq!(strikes, 3);
         assert_eq!(state.status, Status::Over(EndReason::Strikeout));
+        // like hanab.live, the striking seat still draws before the game ends
+        assert!(matches!(
+            last.as_slice(),
+            [
+                Event::Play { success: false, .. },
+                Event::Draw { .. },
+                Event::GameOver {
+                    reason: EndReason::Strikeout
+                }
+            ]
+        ));
     }
 
     #[test]
