@@ -992,8 +992,12 @@ impl HanabClient {
     /// The name of our table and, once its game is a shared replay, the game's id.
     fn adopt_table_details(&mut self, table: &TableState) {
         let Some(game) = &mut self.game else { return };
+        let over = game.finished || game.state.is_over();
         let mut changed = false;
+        // hanab.live renames the table for its next round (`name (#6)`) once a game ends:
+        // a finished game keeps the name it was played under
         if let Some(name) = table.name()
+            && (!over || game.table_name.is_none())
             && game.table_name.as_ref() != Some(&name)
         {
             game.table_name = Some(name);
@@ -1001,7 +1005,7 @@ impl HanabClient {
         }
         // a restarted table plays a new game: only a finished game takes the replay's id
         if table.phase == TablePhase::SharedReplay
-            && (game.finished || game.state.is_over())
+            && over
             && let Some(id) = table.game_id
             && game.game_id != Some(id)
         {
@@ -2255,7 +2259,8 @@ mod protocol_tests {
         .unwrap();
         let list = sessions(&hub);
         assert_eq!(list[0]["game_id"], 777);
-        assert_eq!(list[0]["table"], "Renamed");
+        // the table's new name is for its next round
+        assert_eq!(list[0]["table"], "Table");
         assert_eq!(list[0]["live"], false);
         assert!(
             list[0]["label"]
