@@ -28,19 +28,27 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let cookie = match std::env::var("HANABI_SID") {
-        Ok(cookie) if !cookie.trim().is_empty() => cookie,
+    let mut session = match std::env::var("HANABI_SID") {
+        Ok(cookie) if !cookie.trim().is_empty() => ServerSession {
+            cookie,
+            credentials: None,
+        },
         Ok(_) => return Err("HANABI_SID must contain a session cookie".into()),
         Err(std::env::VarError::NotPresent) => {
-            let username = std::env::var("HANABI_USERNAME")
-                .map_err(|_| "HANABI_USERNAME environment variable is required")?;
-            let password = std::env::var("HANABI_PASSWORD")
-                .map_err(|_| "HANABI_PASSWORD environment variable is required")?;
-            let client = reqwest::blocking::Client::builder()
-                .timeout(Duration::from_secs(30))
-                .redirect(reqwest::redirect::Policy::none())
-                .build()?;
-            login(&client, "https://hanab.live/login", &username, &password)?
+            let credentials = Credentials {
+                username: std::env::var("HANABI_USERNAME")
+                    .map_err(|_| "HANABI_USERNAME environment variable is required")?,
+                password: std::env::var("HANABI_PASSWORD")
+                    .map_err(|_| "HANABI_PASSWORD environment variable is required")?,
+                client: reqwest::blocking::Client::builder()
+                    .timeout(Duration::from_secs(30))
+                    .redirect(reqwest::redirect::Policy::none())
+                    .build()?,
+            };
+            ServerSession {
+                cookie: credentials.login()?,
+                credentials: Some(credentials),
+            }
         }
         Err(_) => return Err("HANABI_SID must be valid UTF-8".into()),
     };
@@ -54,9 +62,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let web = start_web();
 
     let mut client: HanabClient = HanabClient {
-        client: connect(websocket_request(&cookie))
-            .map_err(|error| format!("WebSocket connection failed: {error}"))?
-            .0,
+        client: session.connect()?,
+        connect: Some(Box::new(move || session.connect())),
+        restart_announced: false,
         user_id: 0,
         username: "".to_string(),
         table_id: 0,
@@ -73,8 +81,54 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         games_started: 0,
         interrupted: None,
     };
-    client.run();
-    Ok(())
+    Ok(client.run()?)
+}
+
+type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
+
+/// Opens a new connection to the server, as after a restart.
+type Connect = Box<dyn FnMut() -> Result<Socket, String>>;
+
+/// The bot's hanab.live session: its cookie, and the account to log in
+/// again with when the server no longer accepts that cookie.
+struct ServerSession {
+    cookie: String,
+    credentials: Option<Credentials>,
+}
+
+struct Credentials {
+    client: reqwest::blocking::Client,
+    username: String,
+    password: String,
+}
+
+impl Credentials {
+    fn login(&self) -> Result<String, String> {
+        login(
+            &self.client,
+            "https://hanab.live/login",
+            &self.username,
+            &self.password,
+        )
+        .map_err(|error| error.to_string())
+    }
+}
+
+impl ServerSession {
+    fn connect(&mut self) -> Result<Socket, String> {
+        let failed = |error| format!("WebSocket connection failed: {error}");
+        match connect(websocket_request(&self.cookie)) {
+            Ok((socket, _)) => Ok(socket),
+            // the session did not survive the restart: log in again
+            Err(tungstenite::Error::Http(response))
+                if response.status() == 401 && self.credentials.is_some() =>
+            {
+                self.cookie = self.credentials.as_ref().unwrap().login()?;
+                Ok(connect(websocket_request(&self.cookie)).map_err(failed)?.0)
+            }
+            Err(error) => Err(failed(error)),
+        }
+    }
 }
 
 /// The web UI on `RAIKAN_HTTP` (default 127.0.0.1:7357, or the next free port; `off`
@@ -162,6 +216,12 @@ fn login(
 #[derive(Deserialize)]
 struct ServerNotice {
     message: String,
+}
+
+#[derive(Deserialize)]
+struct ServerRestartMessage {
+    /// HTML explaining the downtime, when an administrator gave a reason.
+    message: Option<String>,
 }
 
 // Each WebSocket frame is a JSON object. Replies identify the request, not
@@ -704,7 +764,12 @@ enum ReplayAction {
 }
 
 struct HanabClient {
-    client: WebSocket<MaybeTlsStream<TcpStream>>,
+    client: Socket,
+    /// Reopens the connection after a server restart; `None` never reconnects.
+    connect: Option<Connect>,
+    /// The server announced a restart (`serverRestart`): its close is expected and
+    /// followed by a reconnect.
+    restart_announced: bool,
     user_id: usize,
     username: String,
     user_states: std::collections::BTreeMap<usize, UserState>,
@@ -736,8 +801,69 @@ struct Interrupted {
     decisions: Vec<LiveDecision>,
 }
 
+/// How long to keep trying to reconnect after a server restart: the protocol does not say
+/// how long the server stays down.
+const RECONNECT_WINDOW: Duration = Duration::from_secs(5 * 60);
+const RECONNECT_FIRST_PAUSE: Duration = Duration::from_secs(1);
+const RECONNECT_MAX_PAUSE: Duration = Duration::from_secs(15);
+
 impl HanabClient {
-    fn run(&mut self) {
+    /// Serve the connection until it closes. A close the server announced
+    /// (`serverRestart`) reconnects; any other close ends the bot.
+    fn run(&mut self) -> Result<(), String> {
+        loop {
+            self.receive();
+            if !self.restart_announced {
+                return Ok(());
+            }
+            self.disconnected();
+            self.client = self.reconnect(RECONNECT_WINDOW, RECONNECT_FIRST_PAUSE)?;
+            println!("Reconnected to the server");
+        }
+    }
+
+    /// Forget the closed connection's state. The server's `welcome` on the new
+    /// connection brings us back to our table, and a running game we left
+    /// continues its web UI session.
+    fn disconnected(&mut self) {
+        self.restart_announced = false;
+        self.clear_game();
+        self.table_id = 0;
+        self.pending_requests.clear();
+        self.user_states.clear();
+        self.table_states.clear();
+    }
+
+    /// Open a new connection, retrying with growing pauses until `window` has passed.
+    fn reconnect(&mut self, window: Duration, first_pause: Duration) -> Result<Socket, String> {
+        let Some(connect) = &mut self.connect else {
+            return Err("The server restarted and reconnecting is not possible".into());
+        };
+        let deadline = std::time::Instant::now() + window;
+        let mut pause = first_pause;
+        loop {
+            std::thread::sleep(pause);
+            let error = match connect() {
+                Ok(socket) => return Ok(socket),
+                Err(error) => error,
+            };
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return Err(format!(
+                    "Could not reconnect within {}s after the server restart: {error}",
+                    window.as_secs()
+                ));
+            }
+            pause = (pause * 2).min(RECONNECT_MAX_PAUSE).min(left);
+            eprintln!(
+                "Reconnect failed, retrying in {}s: {error}",
+                pause.as_secs_f32()
+            );
+        }
+    }
+
+    /// Process the server's messages until the connection closes.
+    fn receive(&mut self) {
         loop {
             let message = self.client.read();
             match message {
@@ -753,6 +879,7 @@ impl HanabClient {
                             eprintln!("Failed to process WebSocket frame: {error}");
                         }
                     }
+                    Message::Close(frame) => println!("Server closed the connection: {frame:?}"),
                     _ => {
                         println!(
                             "Received unknown websocket message (implemented are text and ping): {message:?}"
@@ -804,6 +931,7 @@ impl HanabClient {
             "welcome" => self.on_welcome(json),
             "error" => self.on_error(json),
             "warning" => self.on_warning(json),
+            "serverRestart" => self.on_server_restart(json),
 
             "chat" => self.on_chat(json),
             "chatList" => Ok(()),
@@ -851,8 +979,7 @@ impl HanabClient {
             | "friends"
             | "blocked"
             | "idleWarning"
-            | "idleReset"
-            | "serverShutdown" => Ok(()),
+            | "idleReset" => Ok(()),
 
             _ => {
                 println!("Received unhandled message: {command} / {json}");
@@ -895,6 +1022,17 @@ impl HanabClient {
     fn on_warning(&mut self, json: &str) -> Result<(), serde_json::Error> {
         let notice: ServerNotice = serde_json::from_str(json)?;
         eprintln!("Server warning: {}", notice.message);
+        Ok(())
+    }
+
+    /// The server closes the connection next, for a restart or stop.
+    fn on_server_restart(&mut self, json: &str) -> Result<(), serde_json::Error> {
+        let restart: ServerRestartMessage = serde_json::from_str(json)?;
+        match restart.message {
+            Some(message) => println!("Server restarting: {message}"),
+            None => println!("Server restarting"),
+        }
+        self.restart_announced = true;
         Ok(())
     }
 
@@ -1952,7 +2090,7 @@ mod protocol_tests {
     use tungstenite::protocol::Role;
 
     // Exercise actual outgoing frames without contacting Hanabi Live.
-    fn connection() -> (HanabClient, WebSocket<TcpStream>) {
+    fn socket_pair() -> (Socket, WebSocket<TcpStream>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (server, _) = listener.accept().unwrap();
@@ -1960,12 +2098,18 @@ mod protocol_tests {
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
         (
+            WebSocket::from_raw_socket(MaybeTlsStream::Plain(client), Role::Client, None),
+            WebSocket::from_raw_socket(server, Role::Server, None),
+        )
+    }
+
+    fn connection() -> (HanabClient, WebSocket<TcpStream>) {
+        let (client, server) = socket_pair();
+        (
             HanabClient {
-                client: WebSocket::from_raw_socket(
-                    MaybeTlsStream::Plain(client),
-                    Role::Client,
-                    None,
-                ),
+                client,
+                connect: None,
+                restart_announced: false,
                 user_id: 1,
                 username: "test bot".into(),
                 user_states: BTreeMap::new(),
@@ -1982,7 +2126,7 @@ mod protocol_tests {
                 games_started: 0,
                 interrupted: None,
             },
-            WebSocket::from_raw_socket(server, Role::Server, None),
+            server,
         )
     }
 
@@ -2221,6 +2365,90 @@ mod protocol_tests {
         assert_eq!(list[0]["key"], "live-2");
         assert_eq!(list[1]["live"], false);
         assert_no_message(&mut server);
+    }
+
+    #[test]
+    fn an_announced_server_restart_reconnects_and_continues_the_game() {
+        let (mut bot, mut server) = connection();
+        let hub = Hub::new(Config::default());
+        bot.web = Some(Arc::clone(&hub));
+        bot.process_message(
+            "gameInit",
+            &serde_json::to_string(&init(json!({"type":"playing","ourPlayerIndex":0}))).unwrap(),
+        )
+        .unwrap();
+        receive(&mut server, "gameStateLoad");
+        let events: Vec<Value> = initial_events()
+            .into_iter()
+            .chain([json!({"type":"turn","turn":0,"currentPlayerIndex":1})])
+            .collect();
+        let state = json!({"tableId":42,"events":events}).to_string();
+        bot.process_message("gameState", &state).unwrap();
+        receive(&mut server, "gameLoaded");
+
+        // the first attempt finds the server still down
+        let (next_client, mut next_server) = socket_pair();
+        let mut attempts = vec![Ok(next_client), Err("connection refused".to_string())];
+        bot.connect = Some(Box::new(move || attempts.pop().unwrap()));
+        let restart = json!({"event":"serverRestart","data":{"message":"<b>Update</b>"}});
+        server
+            .send(Message::Text(restart.to_string().into()))
+            .unwrap();
+        server.close(None).unwrap();
+        drop(server);
+        bot.receive();
+        assert!(bot.restart_announced);
+        bot.disconnected();
+        assert_eq!(sessions(&hub)[0]["live"], false);
+        bot.client = bot
+            .reconnect(Duration::from_secs(5), Duration::from_millis(1))
+            .unwrap();
+
+        // the new connection's welcome brings the bot back to its game
+        let welcome = json!({
+            "userId":1,"username":"test bot","playingAtTables":[42],
+            "users":[],
+            "tables":[{"tableId":42,"phase":{"type":"playing"},"playerNames":["test bot","Alice"],
+                "settings":{"name":"Current game","maxPlayers":6,"options":{"variantId":0}},
+                "owner":{"userId":2,"username":"Alice"},"passwordProtected":false,
+                "progress":0,"spectators":[]}]
+        });
+        bot.process_message("welcome", &welcome.to_string())
+            .unwrap();
+        assert_eq!(receive(&mut next_server, "tableReattend")["tableId"], 42);
+        bot.process_message(
+            "gameInit",
+            &serde_json::to_string(&init(json!({"type":"playing","ourPlayerIndex":0}))).unwrap(),
+        )
+        .unwrap();
+        receive(&mut next_server, "gameStateLoad");
+        bot.process_message("gameState", &state).unwrap();
+        receive(&mut next_server, "gameLoaded");
+        let list = sessions(&hub);
+        assert_eq!(list.len(), 1, "{list:?}");
+        assert_eq!(list[0]["key"], "live-1");
+        assert_eq!(list[0]["live"], true);
+    }
+
+    #[test]
+    fn reconnecting_gives_up_when_the_server_stays_down() {
+        let (mut bot, _server) = connection();
+        let mut attempts = 0;
+        bot.connect = Some(Box::new(move || {
+            attempts += 1;
+            Err(format!("attempt {attempts} refused"))
+        }));
+        let error = bot
+            .reconnect(Duration::from_millis(50), Duration::from_millis(1))
+            .err()
+            .unwrap();
+        assert!(error.starts_with("Could not reconnect within"), "{error}");
+
+        // an unannounced close ends the bot without reconnecting
+        let (mut bot, server) = connection();
+        bot.connect = Some(Box::new(|| panic!("must not reconnect")));
+        drop(server);
+        assert_eq!(bot.run(), Ok(()));
     }
 
     #[test]
