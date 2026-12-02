@@ -1,0 +1,21 @@
+# rule: L2.finesse
+# hanab.live game 2086731 (Gray (6 Suits)), turn 6: Alice's 2 clue on Donald's p2 finesses
+# Bob's p1. Bob's clued r2 is the only directly playable 2, so every seat read the clue as a
+# duplicated r2 play instead. Bob saw the p2 and "fixed" it with purple rather than playing.
+# raikan explain 2086731 --turn 6
+variant Gray (6 Suits)
+level 10
+hand 0: a2 r2 b4 a4
+hand 1: r1 y3 r2 b2
+hand 2: y2 b1 r3 g4
+hand 3: y4 y3 p2 p3
+draws: p1
+clue 0 1 red
+play 1 1
+clue 2 0 4
+clue 3 2 red
+clue 0 3 2
+note 1 3 3: p2
+note 3 3 3: p2
+action 1: play 1
+not-action 1: clue 3 purple

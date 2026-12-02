@@ -5,6 +5,7 @@ use smallvec::SmallVec;
 
 use super::belief::Belief;
 use super::profile::Rule;
+use super::records::Tier;
 use super::view::{PlayState, SarcasticTransfer, View};
 use crate::domain::{CardId, CardSet, ClueId, Identity, IdentitySet, Seat};
 use crate::variants::ClueValue;
@@ -530,16 +531,28 @@ impl View {
 
     /// A mistakenly duplicated direct play still identifies the card, so its receiver can
     /// return the copy with a sarcastic discard.
-    pub fn duplicated_play(&self, seat: Seat, card: CardId) -> Option<Identity> {
+    ///
+    /// Good touch comes first: a seat that sees another identity on the focus reads the
+    /// clue normally, and a seat that cannot see it reads a duplicate only when no reading
+    /// without its own blind plays (a finesse or prompt of others) explains the clue.
+    pub(super) fn duplicated_play(
+        &self,
+        giver: Seat,
+        receiver: Seat,
+        card: CardId,
+        touched: CardSet,
+        clue: ClueId,
+    ) -> Option<Identity> {
         if !self.rule(Rule::DuplicatedPlay) {
             return None;
         }
         let mut playable = self.note(card).belief;
         playable.soft_limit(self.playable_set());
         let identity = playable.identity()?;
-        self.state
+        let duplicated = self
+            .state
             .seats()
-            .filter(|&holder| holder != seat)
+            .filter(|&holder| holder != receiver)
             .any(|holder| {
                 self.state.hand(holder).iter().any(|&other| {
                     let note = self.note(other);
@@ -551,8 +564,24 @@ impl View {
                             self.identity(other) == Some(identity)
                         })
                 })
-            })
-            .then_some(identity)
+            });
+        if !duplicated {
+            return None;
+        }
+        if receiver != self.me
+            && let Some(seen) = self.identity(card)
+        {
+            return (seen == identity).then_some(identity);
+        }
+        let mut view = self.detached();
+        view.exclude_clued_elsewhere_keeping(receiver, card, IdentitySet::EMPTY);
+        view.resolve_play_clue(giver, receiver, card, touched, clue);
+        let explained = view.interpretations.records.iter().any(|record| {
+            record.turn == self.turn
+                && record.focus == card
+                && record.hypotheses.iter().any(|h| h.tier != Tier::SelfFinesse)
+        });
+        (!explained).then_some(identity)
     }
 
     /// Cards of `receiver` that `clue` touches, as far as this view can see them.

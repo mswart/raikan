@@ -21,7 +21,7 @@ impl View {
     }
 
     /// [`Self::exclude_clued_elsewhere`], keeping `keep` (distribution clues, level 8).
-    fn exclude_clued_elsewhere_keeping(&mut self, receiver: Seat, card: CardId, keep: IdentitySet) {
+    pub(super) fn exclude_clued_elsewhere_keeping(&mut self, receiver: Seat, card: CardId, keep: IdentitySet) {
         for identity in self.variant.all_identities().iter() {
             let info = self.info[identity.index()];
             if info.clued.is_some()
@@ -479,7 +479,7 @@ impl View {
         }
         for card in order {
             let duplicate = (card == focus && save_options.is_empty() && rank_clue)
-                .then(|| self.duplicated_play(receiver, card))
+                .then(|| self.duplicated_play(giver, receiver, card, touched, clue))
                 .flatten();
             if !self.note(card).locked {
                 let keep = if card == focus {
