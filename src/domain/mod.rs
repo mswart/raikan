@@ -67,6 +67,46 @@ impl ClueId {
     }
 }
 
+/// Iterator over the set bits of a `u64`, lowest first, mapped to an item type. Each step
+/// clears one bit, so iterating costs one step per item rather than one per possible index.
+#[derive(Clone)]
+struct Bits<T> {
+    bits: u64,
+    item: fn(u8) -> T,
+}
+
+impl<T> Iterator for Bits<T> {
+    type Item = T;
+
+    fn next(&mut self) -> Option<T> {
+        if self.bits == 0 {
+            return None;
+        }
+        let index = self.bits.trailing_zeros() as u8;
+        self.bits &= self.bits - 1;
+        Some((self.item)(index))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let len = self.bits.count_ones() as usize;
+        (len, Some(len))
+    }
+}
+
+impl<T> DoubleEndedIterator for Bits<T> {
+    fn next_back(&mut self) -> Option<T> {
+        if self.bits == 0 {
+            return None;
+        }
+        let index = 63 - self.bits.leading_zeros() as u8;
+        self.bits &= !(1u64 << index);
+        Some((self.item)(index))
+    }
+}
+
+impl<T> ExactSizeIterator for Bits<T> {}
+impl<T> std::iter::FusedIterator for Bits<T> {}
+
 macro_rules! bitset {
     ($(#[$meta:meta])* $name:ident, $item:ident, $max:expr) => {
         $(#[$meta])*
@@ -133,9 +173,14 @@ macro_rules! bitset {
                 self.0 & other.0 != 0
             }
 
-            pub fn iter(self) -> impl DoubleEndedIterator<Item = $item> + Clone {
-                let bits = self.0;
-                (0..64u8).filter(move |i| bits & (1u64 << i) != 0).map($item)
+            /// Items in ascending index order. Only the set bits are visited.
+            pub fn iter(
+                self,
+            ) -> impl DoubleEndedIterator<Item = $item>
+                   + ExactSizeIterator
+                   + std::iter::FusedIterator
+                   + Clone {
+                Bits { bits: self.0, item: $item }
             }
         }
 
@@ -221,6 +266,30 @@ mod tests {
             vec![CardId(1), CardId(59)]
         );
         assert_eq!(cards.iter().next_back(), Some(CardId(59)));
+    }
+
+    #[test]
+    fn iteration_visits_set_bits_from_both_ends() {
+        let set: IdentitySet = [0, 5, 35, 63].into_iter().map(Identity).collect();
+        let mut iter = set.iter();
+        assert_eq!(iter.len(), 4);
+        assert_eq!(iter.next(), Some(Identity(0)));
+        assert_eq!(iter.next_back(), Some(Identity(63)));
+        assert_eq!(iter.len(), 2);
+        assert_eq!(
+            iter.clone().collect::<Vec<_>>(),
+            vec![Identity(5), Identity(35)]
+        );
+        assert_eq!(iter.next_back(), Some(Identity(35)));
+        assert_eq!(iter.next(), Some(Identity(5)));
+        assert_eq!(iter.len(), 0);
+        assert_eq!(iter.next(), None);
+        assert_eq!(iter.next_back(), None);
+        assert_eq!(IdentitySet::EMPTY.iter().next(), None);
+        assert_eq!(
+            set.iter().rev().collect::<Vec<_>>(),
+            [63, 35, 5, 0].map(Identity).to_vec()
+        );
     }
 
     #[test]
