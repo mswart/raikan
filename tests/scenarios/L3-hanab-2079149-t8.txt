@@ -5,7 +5,7 @@
 # an r1 play clue on the r3 (and Bob misplayed it). Negative information alone does not
 # make such a clue a fix.
 # raikan explain 'https://hanab.live/replay-json/415ganukhqpiwvrgbvhckifaakxwnselxmudyfjlofumdtcb,050cahidubadagalibbcaqpbboodaeatam7bav7bbwDdasvb7cbaa2idapbba0aiDbbra7,66' --turn 8 --search full
-variant Black & Rainbow (5 Suits)
+variant r-g-b-bk-ra
 level 10
 search full
 hand 0: m1 b4 r1 g2

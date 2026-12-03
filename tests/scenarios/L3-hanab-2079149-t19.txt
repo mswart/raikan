@@ -5,7 +5,7 @@
 # sarcastic target, but the ambiguity kept resetting both cards to their literal identities,
 # so Cathy (seat 2) re-clued Bob 4 instead of starting the prompted plays.
 # raikan explain 'https://hanab.live/replay-json/415ganukhqpiwvrgbvhckifaakxwnselxmudyfjlofumdtcb,050cahidubadagalibbcaqpbboodaeatam7bav7bbwDdasvb7cbaa2idapbba0aiDbbra7,66' --turn 19 --search full
-variant Black & Rainbow (5 Suits)
+variant r-g-b-bk-ra
 level 10
 search full
 hand 0: m1 b4 r1 g2

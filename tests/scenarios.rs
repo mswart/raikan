@@ -7,7 +7,7 @@
 //! # rule: L1.save-5                      rule id(s) the scenario covers
 //! level 9                                optional profile cap (default 10)
 //! search full                            optional root search mode (default off)
-//! variant No Variant                     optional (default No Variant)
+//! variant No Variant                     optional (default No Variant): a name or a recipe
 //! hand 0: r1 y2 g3 b4                    starting hands, slot 1 (newest) first
 //! hand 1: ...
 //! draws: r2 r3                           next cards of the deck (rest: catalogue order)

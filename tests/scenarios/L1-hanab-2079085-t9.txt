@@ -8,7 +8,7 @@
 # - Alice's model of Bob learns her identified m2, which Bob saw all along, so in it Bob's
 #   slot 4 is not a direct b2/m2 play that Bob would misplay after Alice plays r1.
 # raikan explain 'https://hanab.live/replay-json/415vuakwblduymqibsxtmulhafdrpofcnwjcvhgkgnefaixk,05icvdaiDcadvaubucvbidblanbbagpbbmobavpdawaaafbs0abc0cbqapDbbh1bboubaeb1btaz1ciaa9a2bxak7abrica8aB,66' --turn 9 --search full
-variant Black & Rainbow (5 Suits)
+variant r-g-b-bk-ra
 level 10
 search full
 hand 0: b1 r1 m1 m2

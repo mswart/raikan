@@ -18,7 +18,7 @@ impl Table {
     /// Two players; Bob's (seat 0) and Alice's (seat 1) hands newest first, then the
     /// draw pile in order.
     fn new(bob: &str, alice: &str, draws: &str) -> Self {
-        let variant = Variant::by_name("3 Suits").unwrap();
+        let variant = Variant::by_name("r-g-b").unwrap();
         let parse = |text: &str| -> Vec<Identity> {
             text.split_whitespace()
                 .map(|t| variant.parse_identity(t).unwrap())

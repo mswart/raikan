@@ -581,7 +581,7 @@ mod tests {
     #[test]
     fn new_stack_kinds_play_to_the_end() {
         for name in [
-            "Reversed (6 Suits)",
+            "Teal Reversed (6 Suits)",
             "Up or Down (5 Suits)",
             "Sudoku (5 Suits)",
             "Orange (6 Suits)",

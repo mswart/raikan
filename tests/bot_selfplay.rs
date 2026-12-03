@@ -211,7 +211,7 @@ fn engine_variants_play_and_replay() {
     use raikan::agent::{BotAgent, replay_prefix};
     use raikan::engine::Replay;
     for name in [
-        "Reversed (6 Suits)",
+        "Teal Reversed (6 Suits)",
         "Up or Down (5 Suits)",
         "Sudoku (5 Suits)",
         "Orange (6 Suits)",

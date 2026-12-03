@@ -7,7 +7,7 @@ use raikan::adapters::web::{self, Hub, LiveDecision, Session};
 use raikan::agent::{Agent, BotAgent, Config};
 use raikan::domain::{CardId, CardSet, Seat};
 use raikan::engine::{self, Action, EndReason, Event, GameState};
-use raikan::variants::{ClueValue, Variant};
+use raikan::variants::{ClueValue, Variant, VariantRules};
 use serde::{Deserialize, Serialize};
 use std::net::TcpStream;
 use std::process::ExitCode;
@@ -530,6 +530,10 @@ struct InitMessage {
     player_names: Vec<String>,
     mode: ViewMode,
     options: GameOptions,
+    /// The rules of the variant that `options.variantRecipe` names. hanab.live makes
+    /// variants from recipes, custom ones too, so these are its only complete description.
+    #[serde(default)]
+    variant: Option<VariantRules>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -540,10 +544,11 @@ struct ViewMode {
     our_player_index: Option<u8>,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
-#[serde(rename_all = "camelCase")]
+#[derive(Serialize, Deserialize, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
 struct GameOptions {
-    variant_id: usize,
+    /// The variant's recipe, such as `r-y-g-b-p-ra`; absent means No Variant.
+    variant_recipe: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -1009,7 +1014,8 @@ impl HanabClient {
             | "friends"
             | "blocked"
             | "idleWarning"
-            | "idleReset" => Ok(()),
+            | "idleReset"
+            | "achievementUnlocked" => Ok(()),
 
             _ => {
                 println!("Received unhandled message: {command} / {json}");
@@ -1388,10 +1394,7 @@ impl HanabClient {
             Ok(game) => game,
             Err(reason) => {
                 self.clear_game();
-                eprintln!(
-                    "Unsupported game variant {}: {reason}",
-                    init.options.variant_id
-                );
+                eprintln!("Unsupported game variant: {reason}");
                 return Ok(());
             }
         };
@@ -1723,7 +1726,12 @@ struct HanabGame {
 
 impl HanabGame {
     fn from_message(init: &InitMessage) -> Result<Self, String> {
-        let variant = Variant::by_id(init.options.variant_id as u32).map_err(|e| e.to_string())?;
+        let variant = match (&init.variant, &init.options.variant_recipe) {
+            (Some(rules), _) => Variant::from_rules(rules),
+            (None, Some(recipe)) => Variant::by_recipe(recipe),
+            (None, None) => Ok(Variant::no_variant()),
+        }
+        .map_err(|e| e.to_string())?;
         // Only variants whose suits the conventions cover (plain, rainbow, black, white, gray,
         // dark rainbow) unless opted in.
         if let Err(missing) = variant.convention_support()
@@ -2230,10 +2238,107 @@ mod protocol_tests {
     fn init(mode: Value) -> InitMessage {
         serde_json::from_value(json!({
             "tableId":42, "playerNames":["test bot","Alice"],
-            "mode":mode, "options":{"variantId":0},
-            "hasCustomSeed":false, "startedAt":1234, "characters":[], "pauseQueued":false
+            "mode":mode, "options":{"variantRecipe":"r-y-g-b-p"},
+            "customDeal":false, "startedAt":"2026-12-03T12:00:00.000Z",
+            "variant":{
+                "variant":{"id":0,"recipe":"r-y-g-b-p","name":"No Variant",
+                    "suits":["Red","Yellow","Green","Blue","Purple"]},
+                "suits":[{"name":"Red","id":"r","pip":"hanabiRed1"},
+                    {"name":"Yellow","id":"y","pip":"hanabiYellow2"},
+                    {"name":"Green","id":"g","pip":"hanabiGreen3"},
+                    {"name":"Blue","id":"b","pip":"hanabiBlue4"},
+                    {"name":"Purple","id":"p","pip":"hanabiWhite5"}],
+                "colors":[]
+            }
         }))
         .unwrap()
+    }
+
+    /// A `gameInit` of a custom variant the vendored catalogue does not know: Rainbow-Ones,
+    /// Critical Threes and Abundant Twos with a reversed White suit, as the server sends it.
+    fn custom_init() -> Value {
+        json!({
+            "tableId":42, "playerNames":["test bot","Alice"],
+            "mode":{"type":"playing","ourPlayerIndex":0},
+            "options":{"variantRecipe":"r-y-g-b-wh.rev_1ra_3crit_2abundant"},
+            "customDeal":false, "startedAt":"2026-12-03T12:00:00.000Z",
+            "variant":{
+                "variant":{"id":4711,"recipe":"r-y-g-b-wh.rev_1ra_3crit_2abundant",
+                    "name":"Rainbow-Ones & Critical Threes & Abundant Twos & White Reversed",
+                    "suits":["Red","Yellow","Green","Blue","White Reversed"],
+                    "specialRanks":[{"rank":1,"allClueColors":true}],
+                    "criticalRanks":[3],"abundantRanks":[2]},
+                "suits":[{"name":"Red","id":"r","pip":"hanabiRed1"},
+                    {"name":"Yellow","id":"y","pip":"hanabiYellow2"},
+                    {"name":"Green","id":"g","pip":"hanabiGreen3"},
+                    {"name":"Blue","id":"b","pip":"hanabiBlue4"},
+                    {"name":"White","id":"wh","pip":"moon","fill":"#d9d9d9","noClueColors":true}],
+                "colors":[{"name":"Red","fill":"#e50000"}]
+            }
+        })
+    }
+
+    #[test]
+    fn game_init_builds_the_variant_from_its_rules() {
+        let init: InitMessage = serde_json::from_value(custom_init()).unwrap();
+        let variant = Variant::from_rules(init.variant.as_ref().unwrap()).unwrap();
+        assert_eq!(variant.recipe, "r-y-g-b-wh.rev_1ra_3crit_2abundant");
+        assert!(variant.suits[4].reversed && variant.suits[4].no_clue_colors);
+        let (blue, white) = (3, 4);
+        assert_eq!(
+            variant.copies(variant.identity(blue, 3)),
+            1,
+            "critical threes"
+        );
+        assert_eq!(
+            variant.copies(variant.identity(blue, 2)),
+            3,
+            "abundant twos"
+        );
+        assert_eq!(variant.copies(variant.identity(white, 5)), 3, "reversed");
+        assert_eq!(
+            variant.num_cards(),
+            50,
+            "a critical rank and an abundant rank"
+        );
+        let red = variant.clue_id(ClueValue::Color(0)).unwrap();
+        assert!(
+            variant.touch(red).contains(variant.identity(blue, 1)),
+            "rainbow ones"
+        );
+        assert!(!variant.touch(red).contains(variant.identity(white, 1)));
+        // the same rules as the recipe gives
+        let built = Variant::by_recipe(&variant.recipe).unwrap();
+        assert_eq!(built.num_cards(), variant.num_cards());
+        assert!(
+            variant
+                .clue_ids()
+                .all(|clue| built.touch(clue) == variant.touch(clue))
+        );
+        assert!(
+            variant
+                .all_identities()
+                .iter()
+                .all(|i| built.copies(i) == variant.copies(i))
+        );
+    }
+
+    #[test]
+    fn game_init_refuses_variants_beyond_the_engine_cleanly() {
+        let mut message = custom_init();
+        message["variant"]["variant"]["suits"] =
+            json!(["Red", "Yellow", "Green", "Blue", "Purple", "Teal", "White"]);
+        let suits = message["variant"]["suits"].as_array_mut().unwrap();
+        suits.push(json!({"name":"Purple","id":"p","pip":"hanabiWhite5"}));
+        suits.push(json!({"name":"Teal","id":"t","pip":"hanabiAltWhite6"}));
+        let init: InitMessage = serde_json::from_value(message).unwrap();
+        let reason = HanabGame::from_message(&init).err().unwrap();
+        assert!(reason.contains("more than six suits"), "{reason}");
+        let (mut bot, mut server) = connection();
+        bot.process_message("gameInit", &custom_init().to_string())
+            .unwrap();
+        assert!(bot.game.is_none(), "conventions do not cover special ranks");
+        assert_no_message(&mut server);
     }
 
     fn initial_events() -> Vec<Value> {
@@ -2485,7 +2590,7 @@ mod protocol_tests {
             "userId":1,"username":"test bot","playingAtTables":[42],
             "users":[],
             "tables":[{"tableId":42,"phase":{"type":"playing"},"playerNames":["test bot","Alice"],
-                "settings":{"name":"Current game","maxPlayers":6,"options":{"variantId":0}},
+                "settings":{"name":"Current game","maxPlayers":6,"options":{"variantRecipe":"r-y-g-b-p"}},
                 "owner":{"userId":2,"username":"Alice"},"passwordProtected":false,
                 "progress":0,"spectators":[]}]
         });
@@ -2807,7 +2912,7 @@ mod protocol_tests {
                 "tableList",
                 json!({"tables":[{"tableId":42,"joined":false,
                 "phase":"sharedReplay","playerNames":["Alice","Bob"],
-                "settings":{"name":"Test table","options":{"variantId":0}},
+                "settings":{"name":"Test table","options":{"variantRecipe":"r-y-g-b-p"}},
                 "progress":50,"numPlayers":2}]}),
             ),
             ("lobbyStatus", json!({"type":"loading"})),
@@ -2921,7 +3026,7 @@ mod protocol_tests {
     fn table(table_id: usize, phase: &str, owner: &str, players: &[&str], max: usize) -> String {
         json!({
             "tableId":table_id,"phase":{"type":phase},"playerNames":players,
-            "settings":{"name":"Table","maxPlayers":max,"options":{"variantId":0}},
+            "settings":{"name":"Table","maxPlayers":max,"options":{"variantRecipe":"r-y-g-b-p"}},
             "owner":{"userId":7,"username":owner},"passwordProtected":false,"progress":0
         })
         .to_string()
@@ -3053,7 +3158,7 @@ mod protocol_tests {
             json!({"type":"private","author":{"type":"discord","username":"Alice"},"recipient":"test bot"}),
             json!({"type":"public","author":{"type":"user","username":"Alice"}}),
             json!({"type":"public","author":{"type":"discord"}}),
-            json!({"type":"suggestion","recipient":"test bot","settings":{"name":"Suggested table","options":{"variantId":0}}}),
+            json!({"type":"suggestion","recipient":"test bot","settings":{"name":"Suggested table","options":{"variantRecipe":"r-y-g-b-p"}}}),
         ] {
             bot.process_message("chat", &json!({"text":"/join","kind":kind}).to_string())
                 .unwrap();
@@ -3266,7 +3371,7 @@ mod protocol_tests {
             "gameInit",
             &json!({
                 "tableId":9355,"playerNames":["Alice","test bot","Bob","Carol"],
-                "mode":{"type":"playing","ourPlayerIndex":1},"options":{"variantId":0}
+                "mode":{"type":"playing","ourPlayerIndex":1},"options":{"variantRecipe":"r-y-g-b-p"}
             })
             .to_string(),
         )

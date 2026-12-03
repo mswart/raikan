@@ -1,6 +1,6 @@
 {
-  "source": "https://github.com/Hanabi-Live/hanabi-live/tree/c6724843481cef304f1a226f34cdae5b9e126b5b/server/protocol/src",
-  "description": "Representative messages built from the 2026-11-12 protocol contracts (the lobby's users and tables arrive inside welcome), covering reconnect, live play, and the transition to shared replay.",
+  "source": "https://github.com/Hanabi-Live/hanabi-live/tree/c0ea16109c9f/server/protocol/src",
+  "description": "Representative messages built from the 2026-12-03 protocol contracts (the lobby's users and tables arrive inside welcome; variants are named by recipe and gameInit carries their rules), covering reconnect, live play, and the transition to shared replay.",
   "messages": [
     {"command":"welcome","payload":{
       "userId":1,"username":"test bot","muted":false,"firstTimeUser":false,
@@ -16,19 +16,37 @@
     ],
       "tables":[
       {"tableId":41,"phase":{"type":"sharedReplay","gameId":123},"playerNames":["test bot","Alice"],
-       "settings":{"name":"Old game","maxPlayers":6,"options":{"variantId":0}},"owner":{"userId":2,"username":"Alice"},"passwordProtected":false,"progress":100,"spectators":[]},
+       "settings":{"name":"Old game","maxPlayers":5,"options":{"variantRecipe":"r-y-g-b-p"}},"variantName":"No Variant","owner":{"userId":2,"username":"Alice"},"passwordProtected":false,"progress":100,"spectators":[]},
       {"tableId":44,"phase":{"type":"sharedReplay"},"playerNames":["test bot","Alice"],
-       "settings":{"name":"Imported game","maxPlayers":6,"options":{"variantId":0}},"owner":{"userId":2,"username":"Alice"},"passwordProtected":false,"progress":100,"spectators":[]},
+       "settings":{"name":"Imported game","maxPlayers":5,"options":{"variantRecipe":"r-y-g-b-p"}},"variantName":"No Variant","owner":{"userId":2,"username":"Alice"},"passwordProtected":false,"progress":100,"spectators":[]},
       {"tableId":43,"phase":{"type":"pregame"},"playerNames":["Waiting"],
-       "settings":{"name":"Next game","maxPlayers":6,"options":{"variantId":0}},"owner":{"userId":4,"username":"Waiting"},"passwordProtected":false,"progress":0,"spectators":[]},
+       "settings":{"name":"Next game","maxPlayers":5,"options":{"variantRecipe":"r-y-g-b-p-ra"}},"variantName":"Rainbow (6 Suits)","owner":{"userId":4,"username":"Waiting"},"passwordProtected":false,"progress":0,"spectators":[]},
       {"tableId":42,"phase":{"type":"playing"},"playerNames":["test bot","Alice"],
-       "settings":{"name":"Current game","maxPlayers":6,"options":{"variantId":0}},"owner":{"userId":2,"username":"Alice"},"passwordProtected":false,"progress":0,"spectators":[]}
+       "settings":{"name":"Current game","maxPlayers":5,"options":{"variantRecipe":"r-y-g-b-p"}},"variantName":"No Variant","owner":{"userId":2,"username":"Alice"},"passwordProtected":false,"progress":0,"spectators":[]}
     ]
     }},
     {"command":"tableStarted","payload":{"tableId":42,"stage":"playing"}},
     {"command":"gameInit","payload":{
       "tableId":42,"playerNames":["test bot","Alice"],"mode":{"type":"playing","ourPlayerIndex":0},
-      "customDeal":false,"seed":"p2v0s1","startedAt":"2026-11-12T21:00:00.000Z","options":{"variantId":0},"characters":[]
+      "customDeal":false,"startedAt":"2026-11-12T21:00:00.000Z",
+      "options":{"variantRecipe":"r-y-g-b-p","deckPlays":false,"emptyClues":false,"oneExtraCard":false,"oneLessCard":false,"allOrNothing":false},
+      "variant":{
+        "variant":{"id":0,"recipe":"r-y-g-b-p","name":"No Variant","suits":["Red","Yellow","Green","Blue","Purple"]},
+        "suits":[
+          {"name":"Red","id":"r","pip":"hanabiRed1"},
+          {"name":"Yellow","id":"y","pip":"hanabiYellow2"},
+          {"name":"Green","id":"g","pip":"hanabiGreen3"},
+          {"name":"Blue","id":"b","pip":"hanabiBlue4"},
+          {"name":"Purple","id":"p","pip":"hanabiWhite5"}
+        ],
+        "colors":[
+          {"name":"Red","fill":"#e50000"},
+          {"name":"Yellow","fill":"#daa520"},
+          {"name":"Green","fill":"#00cc00"},
+          {"name":"Blue","fill":"#0044cc"},
+          {"name":"Purple","fill":"#6600cc"}
+        ]
+      }
     }},
     {"command":"gameState","payload":{
       "tableId":42,"events":[
@@ -47,7 +65,7 @@
       ],
       "notes":[{"username":"test bot","notes":[],"spectator":false}],
       "votes":{"voted":false,"numVotesNeeded":2},"connections":[false,true],
-      "clock":{"playerTimesMs":[0,0],"currentPlayerIndex":1,"turnElapsedMs":0},
+      "clock":{"playerTimesMs":[0,0],"currentPlayerIndex":1,"turnElapsedMs":0,"turnTimesMs":[1500]},
       "pause":{"queued":false},"spectators":[]
     }},
     {"command":"connections","payload":{"tableId":42,"connections":[true,true]}},
@@ -58,15 +76,15 @@
     {"command":"gameEvent","payload":{"tableId":42,"event":{"type":"turn","turn":2,"currentPlayerIndex":0}}},
     {"command":"gameEvent","payload":{"tableId":42,"event":{"type":"gameOver","endCondition":"terminatedByVote","voters":[0,1]}}},
     {"command":"gameEvent","payload":{"tableId":42,"event":{"type":"turn","turn":3}}},
-    {"command":"gameFinished","payload":{"tableId":42,"gameId":124,"sharedReplay":{
+    {"command":"gameFinished","payload":{"tableId":42,"gameId":124,"seed":"p2v0s1","sharedReplay":{
       "owner":{"userId":2,"username":"Alice"},"turn":3,"efficiencyModifier":0,"spoilerFree":false,
       "restartDecliners":[],"canPlayAgain":true,"replayStartedAt":"2026-11-12T21:01:00.000Z"
     }}},
     {"command":"tableRestartDecliners","payload":{"tableId":42,"restartDecliners":[1]}},
-    {"command":"tableSuggestion","payload":{"tableId":42,"username":"Observer","turn":1}},
+    {"command":"achievementUnlocked","payload":{"id":"noVariant10Wins","name":"Ten Wins","description":"Win 10 games of No Variant."}},
     {"command":"table","payload":{
       "tableId":42,"phase":{"type":"sharedReplay","gameId":124},"playerNames":["test bot","Alice"],
-      "settings":{"name":"Current game","maxPlayers":6,"options":{"variantId":0}},"owner":{"userId":2,"username":"Alice"},"passwordProtected":false,"progress":100,"spectators":[]
+      "settings":{"name":"Current game","maxPlayers":5,"options":{"variantRecipe":"r-y-g-b-p"}},"variantName":"No Variant","owner":{"userId":2,"username":"Alice"},"passwordProtected":false,"progress":100,"spectators":[]
     }}
   ]
 }

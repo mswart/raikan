@@ -1,18 +1,20 @@
 //! Variant-driven game rules: identities, copies, clues, touch and stacks.
 //!
-//! A [`Variant`] is built from the vendored hanab.live catalogue and precomputes every table
-//! the other layers need. Suit, clue colour and identity are separate concepts: the only
-//! place a touch rule lives is [`Variant::touch`]. Code above this layer asks capability
+//! A [`Variant`] is built from the rules hanab.live sends for a game, or from a recipe with
+//! the vendored hanab.live catalogue, and precomputes every table the other layers need.
+//! Suit, clue colour and identity are separate concepts: the only place a touch rule lives
+//! is [`Variant::touch`]. Code above this layer asks capability
 //! queries and never keys on variant names.
 
 pub mod catalogue;
+pub mod recipe;
 
 use crate::domain::{ClueId, Identity, IdentitySet, MAX_CARDS, MAX_IDENTITIES, MAX_SUITS};
 use catalogue::{SuitJson, VariantJson, catalogue};
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
 
-pub use catalogue::CATALOGUE_REVISION;
+pub use catalogue::{CATALOGUE_REVISION, VariantRules};
 
 /// The hanab.live wire value of a clue: a clue-colour index or a rank value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -26,6 +28,10 @@ pub enum ClueValue {
 pub enum VariantError {
     UnknownVariant(String),
     UnknownSuit(String),
+    InvalidRecipe {
+        recipe: String,
+        problem: String,
+    },
     Unsupported {
         variant: String,
         feature: &'static str,
@@ -37,6 +43,9 @@ impl std::fmt::Display for VariantError {
         match self {
             Self::UnknownVariant(name) => write!(f, "unknown variant {name:?}"),
             Self::UnknownSuit(name) => write!(f, "unknown suit {name:?}"),
+            Self::InvalidRecipe { recipe, problem } => {
+                write!(f, "invalid variant recipe {recipe:?}: {problem}")
+            }
             Self::Unsupported { variant, feature } => {
                 write!(f, "variant {variant:?} needs unsupported feature {feature}")
             }
@@ -122,8 +131,9 @@ pub struct TokenRules {
 
 #[derive(Clone, Debug)]
 pub struct Variant {
-    pub id: u32,
     pub name: String,
+    /// hanab.live's name for the variant's suits and modifiers, such as `r-y-g-b-p-ra_1pi`.
+    pub recipe: String,
     pub suits: Vec<SuitInfo>,
     /// Ranks per suit (5 normally, 4 with a reduced stack size), START excluded.
     pub num_ranks: u8,
@@ -151,22 +161,54 @@ impl Variant {
         Self::by_name("No Variant").expect("No Variant is always supported")
     }
 
+    /// The variant hanab.live calls `name`. Names from before hanab.live left "(5 Suits)" out
+    /// of them, such as `Rainbow (5 Suits)`, and recipes are accepted too.
     pub fn by_name(name: &str) -> Result<Variant, VariantError> {
-        let json = catalogue()
-            .variants
-            .iter()
-            .find(|v| v.name == name)
-            .ok_or_else(|| VariantError::UnknownVariant(name.to_string()))?;
-        Self::from_json(json)
+        let catalogue = catalogue();
+        let entry = catalogue.by_name(name).or_else(|| {
+            name.strip_suffix(" (5 Suits)")
+                .and_then(|short| catalogue.by_name(short))
+        });
+        match entry {
+            Some(entry) => Self::from_recipe(&entry.recipe, &entry.name),
+            None if recipe::looks_like_recipe(name) => Self::by_recipe(name),
+            None => Err(VariantError::UnknownVariant(name.to_string())),
+        }
     }
 
-    pub fn by_id(id: u32) -> Result<Variant, VariantError> {
-        let json = catalogue()
-            .variants
-            .iter()
-            .find(|v| v.id == id)
-            .ok_or_else(|| VariantError::UnknownVariant(id.to_string()))?;
-        Self::from_json(json)
+    /// The variant of a recipe, such as `r-y-g-b-p-ra_1pi`, named as hanab.live names it (as
+    /// the recipe itself when the vendored catalogue does not know it).
+    pub fn by_recipe(recipe: &str) -> Result<Variant, VariantError> {
+        let name = catalogue()
+            .by_recipe(recipe)
+            .map_or(recipe, |entry| entry.name.as_str());
+        Self::from_recipe(recipe, name)
+    }
+
+    fn from_recipe(recipe: &str, name: &str) -> Result<Variant, VariantError> {
+        let suits = &catalogue().suits;
+        Self::from_json(&recipe::entry(recipe, name)?, &|suit| suits.get(suit))
+    }
+
+    /// The variant of the rules hanab.live sends with a game (`gameInit`'s `variant`). These
+    /// carry everything needed, so any variant the server makes can be built, custom ones too.
+    pub fn from_rules(rules: &VariantRules) -> Result<Variant, VariantError> {
+        Self::from_json(&rules.variant, &|name| {
+            rules.suits.iter().find(|suit| suit.name == name)
+        })
+    }
+
+    /// A name or recipe [`Variant::by_name`] turns back into this variant: the name if the
+    /// catalogue knows it with this recipe, else the recipe.
+    pub fn reference(&self) -> String {
+        if catalogue()
+            .by_name(&self.name)
+            .is_some_and(|entry| entry.recipe == self.recipe)
+        {
+            self.name.clone()
+        } else {
+            self.recipe.clone()
+        }
     }
 
     /// Every variant name in the catalogue, supported or not.
@@ -174,7 +216,10 @@ impl Variant {
         catalogue().variants.iter().map(|v| v.name.as_str())
     }
 
-    fn from_json(json: &VariantJson) -> Result<Variant, VariantError> {
+    fn from_json<'a>(
+        json: &VariantJson,
+        suit_named: &dyn Fn(&str) -> Option<&'a SuitJson>,
+    ) -> Result<Variant, VariantError> {
         let unsupported = |feature| VariantError::Unsupported {
             variant: json.name.clone(),
             feature,
@@ -195,10 +240,7 @@ impl Variant {
                 Some(base) => (base, true),
                 None => (name.as_str(), false),
             };
-            let suit = catalogue()
-                .suits
-                .get(base)
-                .ok_or_else(|| VariantError::UnknownSuit(name.clone()))?;
+            let suit = suit_named(base).ok_or_else(|| VariantError::UnknownSuit(name.clone()))?;
             suit_jsons.push((suit, reversed));
         }
         if suit_jsons.len() > MAX_SUITS {
@@ -274,7 +316,9 @@ impl Variant {
             .chain(up_or_down.then_some(START_RANK))
             .collect();
         let num_identities = suits.len() * stride as usize;
-        assert!(num_identities <= MAX_IDENTITIES);
+        if num_identities > MAX_IDENTITIES {
+            return Err(unsupported("more than 36 card identities"));
+        }
         let index = |suit: usize, rank: u8| {
             suit * stride as usize
                 + if rank == START_RANK {
@@ -288,30 +332,20 @@ impl Variant {
         let mut copies = [0u8; MAX_IDENTITIES];
         for (suit_index, suit) in suits.iter().enumerate() {
             for &rank in &ranks {
-                let count = if suit.one_of_each || json.critical_rank == Some(rank) {
+                let count = if suit.one_of_each || json.critical_ranks.contains(&rank) {
                     1
-                } else if json.sudoku {
-                    2
-                } else if rank == START_RANK {
-                    1
-                } else if rank == 1 {
-                    if up_or_down || suit.reversed {
-                        1
-                    } else if json.scarce_ones {
-                        2
-                    } else {
-                        3
-                    }
-                } else if rank == 5 {
-                    if suit.reversed { 3 } else { 1 }
+                } else if json.abundant_ranks.contains(&rank) {
+                    usual_copies(json, suit, rank) + 1
                 } else {
-                    2
+                    usual_copies(json, suit, rank)
                 };
                 copies[index(suit_index, rank)] = count;
             }
         }
         let num_cards: usize = copies.iter().map(|&c| c as usize).sum();
-        assert!(num_cards <= MAX_CARDS);
+        if num_cards > MAX_CARDS {
+            return Err(unsupported("more than 60 cards"));
+        }
 
         let mut touch = Vec::with_capacity(clues.len());
         for clue in &clues {
@@ -371,8 +405,9 @@ impl Variant {
         };
 
         let modifiers: Vec<&'static str> = [
-            (json.special_rank.is_some(), "special-rank"),
-            (json.critical_rank.is_some(), "critical-rank"),
+            (!json.special_ranks.is_empty(), "special-rank"),
+            (!json.critical_ranks.is_empty(), "critical-rank"),
+            (!json.abundant_ranks.is_empty(), "abundant-rank"),
             (json.scarce_ones, "scarce-ones"),
             (json.clue_starved, "clue-starved"),
             (json.color_clues_touch_nothing, "color-clues-touch-nothing"),
@@ -394,8 +429,8 @@ impl Variant {
 
         Ok(Variant {
             modifiers,
-            id: json.id,
             name: json.name.clone(),
+            recipe: json.recipe.clone(),
             suits,
             num_ranks,
             stride,
@@ -880,6 +915,28 @@ impl Variant {
 /// One way a stack can be built: its ranks in play order.
 pub type Line = SmallVec<[u8; 6]>;
 
+/// Copies of a card of a suit that is not dark, of a rank that is neither critical nor
+/// abundant (hanab.live's `getUsualNumCopiesOfCard`).
+fn usual_copies(json: &VariantJson, suit: &SuitInfo, rank: u8) -> u8 {
+    if json.sudoku {
+        2
+    } else if rank == START_RANK {
+        1
+    } else if rank == 1 {
+        if json.up_or_down || suit.reversed {
+            1
+        } else if json.scarce_ones {
+            2
+        } else {
+            3
+        }
+    } else if rank == 5 {
+        if suit.reversed { 3 } else { 1 }
+    } else {
+        2
+    }
+}
+
 fn default_abbreviation(name: &str) -> String {
     match name {
         "Black" => "K".to_string(),
@@ -922,11 +979,11 @@ fn touches_color(
     if suit.no_clue_colors {
         return false;
     }
-    if Some(rank) == json.special_rank {
-        if json.special_rank_all_clue_colors {
+    if let Some(special) = json.special_rank(rank) {
+        if special.all_clue_colors {
             return true;
         }
-        if json.special_rank_no_clue_colors {
+        if special.no_clue_colors {
             return false;
         }
     }
@@ -970,14 +1027,14 @@ fn touches_rank(
             rank % 2 == 0
         };
     }
-    if Some(rank) == json.special_rank {
-        if json.special_rank_all_clue_ranks {
+    if let Some(special) = json.special_rank(rank) {
+        if special.all_clue_ranks {
             return true;
         }
-        if json.special_rank_no_clue_ranks {
+        if special.no_clue_ranks {
             return false;
         }
-        if json.special_rank_deceptive {
+        if special.deceptive {
             return clue_ranks.get(suit_index % clue_ranks.len().max(1)) == Some(&clue_rank);
         }
     }
@@ -1022,7 +1079,7 @@ mod tests {
     #[test]
     fn no_variant() {
         let v = Variant::no_variant();
-        assert_eq!(v.id, 0);
+        assert_eq!(v.recipe, "r-y-g-b-p");
         assert_eq!(v.num_cards(), 50);
         assert_eq!(v.max_score(), 25);
         assert_eq!(v.clue_colors, ["Red", "Yellow", "Green", "Blue", "Purple"]);
@@ -1153,7 +1210,7 @@ mod tests {
     fn unsupported_mechanics_are_reported() {
         for name in [
             "Throw It in a Hole (6 Suits)",
-            "Cow & Pig (6 Suits)",
+            "Cow and Pig (6 Suits)",
             "Duck (6 Suits)",
         ] {
             assert!(
@@ -1194,7 +1251,7 @@ mod tests {
 
     #[test]
     fn reversed_suits() {
-        let v = Variant::by_name("Reversed (6 Suits)").unwrap();
+        let v = Variant::by_name("Teal Reversed (6 Suits)").unwrap();
         let suit = v
             .suits
             .iter()
@@ -1297,6 +1354,72 @@ mod tests {
         assert!(!v.may_touch_nothing(rank(&v, 1)));
         let v = Variant::by_name("Alternating Clues (5 Suits)").unwrap();
         assert!(v.alternating_clues);
+    }
+
+    #[test]
+    fn names_and_recipes() {
+        // hanab.live names a five-suit variant without "(5 Suits)"; the older names still work
+        let rainbow = Variant::by_name("Rainbow (5 Suits)").unwrap();
+        assert_eq!(
+            (rainbow.name.as_str(), rainbow.recipe.as_str()),
+            ("Rainbow", "r-y-g-b-ra")
+        );
+        assert_eq!(rainbow.reference(), "Rainbow");
+        let by_recipe = Variant::by_name("r-y-g-b-ra").unwrap();
+        assert_eq!(by_recipe.name, "Rainbow");
+        // a custom variant has its recipe for a name, and is found again by it
+        let custom = Variant::by_recipe("r-y-g-b-p-ra_1pi_3crit_5abundant").unwrap();
+        assert_eq!(custom.name, custom.recipe);
+        assert_eq!(custom.reference(), custom.recipe);
+        assert_eq!(
+            Variant::by_name(&custom.reference()).unwrap().num_cards(),
+            60
+        );
+        assert!(matches!(
+            Variant::by_name("Nonsense Variant"),
+            Err(VariantError::UnknownVariant(_))
+        ));
+        assert!(matches!(
+            Variant::by_recipe("r-y-g-b-p_nope"),
+            Err(VariantError::InvalidRecipe { .. })
+        ));
+    }
+
+    #[test]
+    fn rank_modifiers() {
+        let v = Variant::by_recipe("r-y-g-b-p_2crit_4crit_1abundant_5abundant").unwrap();
+        let copies: Vec<u8> = (1..=5).map(|rank| v.copies(v.identity(0, rank))).collect();
+        assert_eq!(copies, [4, 1, 2, 1, 2]);
+        assert_eq!(v.num_cards(), 50);
+        assert!(v.convention_support().is_err());
+        // two special ranks, each touched its own way
+        let v = Variant::by_recipe("r-y-g-b-p_1ra_5br").unwrap();
+        let red = color(&v, "Red");
+        assert!(v.touch(red).contains(v.identity(1, 1)));
+        assert!(!v.touch(red).contains(v.identity(1, 5)));
+        assert_eq!(
+            v.clue_ranks,
+            [1, 2, 3, 4],
+            "brown fives take the 5 clue away"
+        );
+        assert!(!v.touch(rank(&v, 4)).contains(v.identity(1, 5)));
+    }
+
+    #[test]
+    fn decks_beyond_the_engine_are_unsupported() {
+        for recipe in [
+            "r-y-g-b-p-t-ra",
+            "r-y-g-b-p-t-ra-bk",
+            "r-y-g-b-p-t_2abundant",
+        ] {
+            assert!(
+                matches!(
+                    Variant::by_recipe(recipe),
+                    Err(VariantError::Unsupported { .. })
+                ),
+                "{recipe}"
+            );
+        }
     }
 
     #[test]

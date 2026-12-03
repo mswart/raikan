@@ -2,7 +2,7 @@
 # table 14781 (Black & Rainbow (5 Suits), hustenated2, hustenated3, hustenated1, msw), turn 35: hustenated1 (seat 2) chose clue msw 4 (slots 3) [KeptBlueprint].
 # This isn't a stalling situation. So no staling clue maybe given. this is interpreted as a finess (m2 e.g. on msw slot 1 / prompt (m3 on slot 4).
 # raikan explain 'https://hanab.live/replay-json/415quyeacndaxhkmlwfgxajbvkhitrcgluwbmifkvndfsoup,05vd0aalanibaeudamubagodap1cDaaqbvvbauakbx1bafbipaabahbjb07baybwb6adDd7da9idodbzaB0cbsa5aracudbCat0c7caI,66' --turn 35 --search full
-variant Black & Rainbow (5 Suits)
+variant r-g-b-bk-ra
 level 10
 search full
 hand 0: r5 m5 m1 k2

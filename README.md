@@ -32,8 +32,10 @@ booted from, or could not join, is not retried.
 The web client supports one table at a time. It plays variants whose suits the
 conventions cover: plain suits (`No Variant`, 3–6 suits), rainbow, black, white and
 their dark forms gray and dark rainbow, alone or combined (e.g. `Rainbow (6 Suits)`,
-`Black (5 Suits)`, `White (6 Suits)`, `Gray (6 Suits)`, `Dark Rainbow (6 Suits)`,
-`Black & Rainbow (6 Suits)`, `Rainbow & White (5 Suits)`). Other special suits (pink,
+`Black`, `White (6 Suits)`, `Gray (6 Suits)`, `Dark Rainbow (6 Suits)`,
+`Black & Rainbow (6 Suits)`, `Rainbow & White`). hanab.live makes variants from recipes,
+custom ones included, and sends each game's rules with it; the bot builds its variant from
+these, so it needs no catalogue entry for the variant. Other special suits (pink,
 brown, null, prism, light pink, the other dark suits, …) and variant modifiers are
 refused unless `RAIKAN_EXPERIMENTAL_VARIANTS=1` is set. `RAIKAN_LEVEL=<n>` caps the
 H-Group level (default 10); `RAIKAN_SEARCH=fast|full` turns on the search (default off,
@@ -48,7 +50,7 @@ cards show what the holder knows, as the bot models it. hanab.live shows the las
 on the card face. It keeps 300 characters of a note, so a longer history drops its
 middle entries. `RAIKAN_NOTES=0` turns the notes off.
 
-The client follows the [November 14, 2026 protocol contracts](https://github.com/Hanabi-Live/hanabi-live/tree/1701eb99677f/server/protocol/src).
+The client follows the [December 3, 2026 protocol contracts](https://github.com/Hanabi-Live/hanabi-live/tree/c0ea16109c9f/server/protocol/src).
 WebSocket requests use JSON frames with request IDs and correlated replies.
 The client loads game setup after `tableJoined`, applies each batch of live
 events before choosing a move, and replaces its history with the complete
@@ -354,11 +356,19 @@ minimization would apply to uncertain outcomes, not opposing players.
 
 ## Variants
 
-The engine simulates every hanab.live catalogue variant except the hidden-information
-variants (Throw It in a Hole, Cow & Pig, Duck): reversed suits, Up or Down (with START
+hanab.live names each variant by a recipe of its suits and modifiers, such as `r-y-g-b-ra`
+for `Rainbow` or `r-y-g-b-p_1pi_4crit` for `Pink-Ones & Critical Fours`, and builds its
+rules from it. raikan does the same: `data/hanabi-live/variants.json` lists the names and
+recipes hanab.live had at the pinned revision, `--variant` and replays accept either (and
+the older names ending in `(5 Suits)`), and a live game uses the rules the server sends.
+Replay exports and `replay-json` URLs name the variant by its recipe.
+
+The engine simulates every variant of up to six suits and 60 cards except the
+hidden-information variants (Throw It in a Hole, Cow and Pig, Duck): reversed suits, Up or Down (with START
 cards), Sudoku, orange (a play command on an orange card discards it and a discard
 command plays it; replays record the effect), alternating clues and empty clues (Color
-Blind, Number Blind) included. Stacks are a direction and a start, and the variant
+Blind, Number Blind), several special ranks, critical and abundant ranks included. Stacks
+are a direction and a start, and the variant
 answers what each stack still needs. The bot plays these variants legally, but the
 conventions do not cover them (`raikan-web` refuses such tables).
 
@@ -367,11 +377,11 @@ The conventions cover these suits, alone or combined, without variant-wide modif
 | Suit | Touched by | Copies | Example variants |
 | --- | --- | --- | --- |
 | Plain (red, yellow, green, blue, purple, teal) | its colour, its rank | 3/2/2/2/1 | `No Variant`, `6 Suits`, `4 Suits`, `3 Suits` |
-| [Rainbow](https://hanabi.github.io/variant-specific/rainbow) | every colour, its rank | 3/2/2/2/1 | `Rainbow (6 Suits)`, `Rainbow (5 Suits)` |
-| [Black](https://hanabi.github.io/variant-specific/black) (dark) | black, its rank | one of each | `Black (6 Suits)`, `Black (5 Suits)` |
-| [White](https://hanabi.github.io/variant-specific/white) (light) | no colour, its rank | 3/2/2/2/1 | `White (6 Suits)`, `White (5 Suits)` |
-| [Gray](https://hanabi.github.io/variant-specific/gray) (dark white) | no colour, its rank | one of each | `Gray (6 Suits)`, `Gray (5 Suits)` |
-| [Dark Rainbow](https://hanabi.github.io/variant-specific/dark-rainbow) | every colour, its rank | one of each | `Dark Rainbow (6 Suits)`, `Dark Rainbow (5 Suits)` |
+| [Rainbow](https://hanabi.github.io/variant-specific/rainbow) | every colour, its rank | 3/2/2/2/1 | `Rainbow (6 Suits)`, `Rainbow` |
+| [Black](https://hanabi.github.io/variant-specific/black) (dark) | black, its rank | one of each | `Black (6 Suits)`, `Black` |
+| [White](https://hanabi.github.io/variant-specific/white) (light) | no colour, its rank | 3/2/2/2/1 | `White (6 Suits)`, `White` |
+| [Gray](https://hanabi.github.io/variant-specific/gray) (dark white) | no colour, its rank | one of each | `Gray (6 Suits)`, `Gray` |
+| [Dark Rainbow](https://hanabi.github.io/variant-specific/dark-rainbow) | every colour, its rank | one of each | `Dark Rainbow (6 Suits)`, `Dark Rainbow` |
 
 Combinations such as `Black & Rainbow`, `Black & White`, `Black & Gray`,
 `Black & Dark Rainbow`, `Rainbow & White`, `Rainbow & Gray`, `White & Dark Rainbow` and

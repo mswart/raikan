@@ -3,7 +3,7 @@
 # Donald's r2 reads to Bob (seat 1) as a prompt of his clued 1. That 1 plays as m1, so r1
 # must come from Bob's finesse position at clue time (#16, now slot 2). The bot discarded.
 # raikan explain 'https://hanab.live/replay-json/415cpixnpuqlyfhlbffajkgvmtkrsqahgdioamkrpbwsnecd,05pbafidvbpcagakpcucbeasanocataiibDbahalbm7cayazboudb1bxavobawa5icbaaraubpidaqiaaCobaDudb3adaFida6aHaI,84' --turn 10
-variant White & Dark Rainbow (5 Suits)
+variant r-g-b-wh-ra.dark
 level 10
 hand 0: m4 g4 w1 r3
 hand 1: w2 m1 w1 b4
