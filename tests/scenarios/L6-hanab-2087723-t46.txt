@@ -1,0 +1,59 @@
+# rule: L6.valuable-tempo-clue
+# hanab.live game 2087723, turn 46: Donald's clued g4 (slot 4) is known and queued behind
+# Cathy's g2 and Bob's g3. Bob re-clued it with 4: Donald would play it anyway, so the
+# tempo clue gets nothing played and only wastes a clue.
+# raikan explain 'https://hanab.live/replay-json/415dytfqhfsgagnjnuiakhaswxpbpqfobmxudrikrvvemllckpuwc,05Daeiadaak0acaae6aeDabaapbabuabbajoadaasoaeaalaat0aebagbamaayoaeaafiacaaqbauaazbaraanbawbah1ac0abba4aa9iabba1Daeaaibav6acaadba2baxuaduae7aeaaHba76ac7aeDabvacbaAaa5ba07ad6acaaDiaeaaJaa8baLbaEaao,r-y-g-b-p,' --turn 46 --search full
+variant No Variant
+level 11
+search full
+hand 0: y1 b5 p5 r4
+hand 1: b4 y1 y3 b2
+hand 2: g4 y2 r1 y2
+hand 3: y4 p1 g4 y5
+draws: r1 g1 y3 r1 b4 p3 p4 b1 r2 b1 b2 y1 g5 r2 g3 p4 p1 r4 b3 y4 g1 b3 p2 p2 r5 g3 g2
+clue 0 3 5
+clue 1 2 red
+play 2 3
+clue 3 1 blue
+play 0 1
+clue 1 3 purple
+clue 2 0 5
+play 3 2
+discard 0 4
+clue 1 0 green
+discard 2 4
+clue 3 2 yellow
+play 0 2
+clue 1 3 yellow
+play 2 4
+play 3 1
+clue 0 3 blue
+discard 1 3
+discard 2 4
+play 3 1
+clue 0 3 yellow
+play 1 4
+clue 2 1 red
+play 3 2
+discard 0 2
+play 1 2
+discard 2 4
+play 3 4
+discard 0 2
+discard 1 4
+clue 2 1 3
+clue 3 0 blue
+discard 0 2
+play 1 1
+clue 2 0 red
+discard 3 3
+clue 0 3 5
+play 1 4
+discard 2 4
+clue 3 1 purple
+play 0 3
+discard 1 4
+discard 2 4
+clue 3 2 green
+clue 0 3 green
+not-action 1: clue 3 4

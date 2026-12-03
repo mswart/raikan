@@ -224,6 +224,15 @@ impl View {
         self.turn += 1;
         self.apply_public(event);
         self.refresh_derived();
+        // A re-clue of a card already queued (playable now, or known and waiting on its
+        // connections) gets nothing played that would not play anyway. Judged before the
+        // clue completes the card's identity, which would lock it.
+        let focus_queued = {
+            let note = self.note(focus);
+            !note.locked
+                && !note.fixed
+                && (note.play || (note.delayed > 0 && note.belief.size() == 1))
+        };
 
         let mut error = if skipped_finesse { 2 } else { 0 };
         let playable = self.playable_set();
@@ -426,7 +435,7 @@ impl View {
             let queued_before = self.queued_clued_cards();
             let prompt_blocked = self.prompt_blocked(receiver, focus);
             let note = self.note_mut(focus);
-            let burn = note.play && !note.locked && !note.fixed;
+            let burn = focus_queued;
             if burn {
                 // useless re-clue
                 error += 1;
