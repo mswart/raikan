@@ -179,15 +179,21 @@ macro_rules! bitset {
 
 bitset!(
     /// A set of identities. Every catalogue variant has at most 36, so it fits a `u64`.
-    IdentitySet, Identity, MAX_IDENTITIES
+    IdentitySet,
+    Identity,
+    MAX_IDENTITIES
 );
 bitset!(
     /// A set of physical cards. Every catalogue variant has at most 60, so it fits a `u64`.
-    CardSet, CardId, MAX_CARDS
+    CardSet,
+    CardId,
+    MAX_CARDS
 );
 bitset!(
     /// A set of seats.
-    SeatSet, Seat, MAX_SEATS
+    SeatSet,
+    Seat,
+    MAX_SEATS
 );
 
 #[cfg(test)]

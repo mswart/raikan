@@ -21,7 +21,12 @@ impl View {
     }
 
     /// [`Self::exclude_clued_elsewhere`], keeping `keep` (distribution clues, level 8).
-    pub(super) fn exclude_clued_elsewhere_keeping(&mut self, receiver: Seat, card: CardId, keep: IdentitySet) {
+    pub(super) fn exclude_clued_elsewhere_keeping(
+        &mut self,
+        receiver: Seat,
+        card: CardId,
+        keep: IdentitySet,
+    ) {
         for identity in self.variant.all_identities().iter() {
             let info = self.info[identity.index()];
             if info.clued.is_some()

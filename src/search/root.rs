@@ -144,9 +144,9 @@ pub fn compare(view: &View, actions: &[Action], config: &SearchConfig) -> Compar
     for (rank, &action) in actions.iter().enumerate() {
         let mut breakdown = Breakdown::default();
         let mut values = Vec::with_capacity(worlds);
-        for w in 0..worlds {
+        for &weight in &samples.weights[..worlds] {
             let leaf = leaves.next().expect("one leaf per job");
-            breakdown.add_scaled(&leaf, samples.weights[w]);
+            breakdown.add_scaled(&leaf, weight);
             values.push(leaf.total());
         }
         let total: f64 = samples.weights.iter().sum();

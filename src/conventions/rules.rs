@@ -579,7 +579,10 @@ impl View {
         let explained = view.interpretations.records.iter().any(|record| {
             record.turn == self.turn
                 && record.focus == card
-                && record.hypotheses.iter().any(|h| h.tier != Tier::SelfFinesse)
+                && record
+                    .hypotheses
+                    .iter()
+                    .any(|h| h.tier != Tier::SelfFinesse)
         });
         (!explained).then_some(identity)
     }

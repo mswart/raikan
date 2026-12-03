@@ -168,9 +168,9 @@ impl Table {
                 }
                 sub = (sub - 1) & free;
             }
-            for bit in 0..self.cards.len() {
+            for (bit, &card) in self.cards.iter().enumerate() {
                 if chosen & (1 << bit) != 0 {
-                    world.set(self.cards[bit], Identity(i as u8));
+                    world.set(card, Identity(i as u8));
                 }
             }
             used[i] = chosen.count_ones() as u8;
