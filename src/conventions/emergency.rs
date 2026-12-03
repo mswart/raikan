@@ -193,6 +193,18 @@ impl View {
         self.decision_view(next).next_play().is_none() && self.chop_endangered(after, true)
     }
 
+    /// Guide Principle (level 11): `card` is a blind play that the clue just given by the
+    /// previous seat asks of us (a finesse or a bluff). That seat saw the next player's
+    /// chop when it chose the clue, so we play without worrying about it.
+    pub fn guided_blind_play(&self, card: CardId) -> bool {
+        let note = self.note(card);
+        self.rule(Rule::GuidePrinciple)
+            && !note.clued
+            && note.promised == Some(self.turn)
+            && note.play
+            && note.delayed == 0
+    }
+
     /// A chop-moved card of ours that is probably playable (at least 80% by the copies we
     /// cannot see), blind-played only while the team has a strike to spare.
     pub fn chop_moved_blind_play(&self) -> Option<CardId> {

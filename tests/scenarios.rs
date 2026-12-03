@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! # rule: L1.save-5                      rule id(s) the scenario covers
-//! level 9                                optional profile cap (default 10)
+//! level 9                                optional profile cap (default 11)
 //! search full                            optional root search mode (default off)
 //! variant No Variant                     optional (default No Variant): a name or a recipe
 //! hand 0: r1 y2 g3 b4                    starting hands, slot 1 (newest) first
@@ -164,7 +164,7 @@ fn check_note(view: &View, variant: &Variant, card: CardId, spec: &str, context:
 fn run(path: &Path) {
     let text = std::fs::read_to_string(path).unwrap();
     let name = path.file_name().unwrap().to_string_lossy().to_string();
-    let mut level = 10;
+    let mut level = 11;
     let mut search = raikan::search::SearchConfig::default();
     let mut variant = Variant::no_variant();
     let mut hands: Vec<Vec<Identity>> = Vec::new();
@@ -380,9 +380,12 @@ fn run(path: &Path) {
 #[test]
 fn scenarios() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/scenarios");
+    // `SCENARIO=<text>` runs only the scenarios whose file name contains the text.
+    let filter = std::env::var("SCENARIO").unwrap_or_default();
     let mut files: Vec<_> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().path())
+        .filter(|p| p.file_name().unwrap().to_string_lossy().contains(&filter))
         .collect();
     files.sort();
     assert!(!files.is_empty());

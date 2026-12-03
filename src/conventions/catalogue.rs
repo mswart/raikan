@@ -160,19 +160,19 @@ pub const REQUIRED: &[Required] = required! {
     10 "L10.composition-finesse" Move "The Composition Finesse" "the-composition-finesse" [SarcasticFinesse, CertainDiscard] Complete;
     10 "L10.double-gentlemans-discard" Mistake "The Double Gentleman's Discard (Illegal)" "the-double-gentlemans-discard-illegal" [GentlemansDiscard] Complete;
 
-    11 "L11.bluff" Move "The Bluff" "the-bluff" [] Missing;
-    11 "L11.bluff-seat" Principle "The Bluff Seat" "the-bluff-seat" [] Missing;
-    11 "L11.lie-principle" Principle "Lie Principle" "lie-principle" [] Missing;
-    11 "L11.self-bluff" Move "The Self-Bluff" "the-self-bluff" [] Missing;
-    11 "L11.bluff-through-clued" Move "Bluffs Through Already-Clued Cards" "bluffs-through-already-clued-cards" [] Missing;
-    11 "L11.bobs-truth" Principle "Bob's Truth Principle" "bobs-truth-principle-part-1" [] Missing;
-    11 "L11.cathys-connecting" Principle "Cathy's Connecting Principle" "cathys-connecting-principle-part-2" [] Missing;
-    11 "L11.guide" Principle "Guide Principle" "guide-principle" [] Missing;
-    11 "L11.occams-razor" Principle "Clue Interpretation & Occam's Razor" "clue-interpretation--occams-razor" [] Partial("Occam tiers for prompts and finesses; no bluffs");
-    11 "L11.pang-of-guilt" Mistake "The Pang of Guilt" "the-pang-of-guilt" [] Missing;
-    11 "L11.layered-vs-bluff" Mistake "Mistaking a Layered Finesse for a Bluff" "mistaking-a-layered-finesse-for-a-bluff" [] Missing;
-    11 "L11.bluff-prompts" Mistake "Bluff Prompts / Prompt Bluffs (Illegal)" "bluff-prompts--prompt-bluffs-illegal" [] Missing;
-    11 "L11.queued-bluffs" Mistake "Queued Bluffs (Illegal)" "queued-bluffs-illegal" [] Missing;
+    11 "L11.bluff" Move "The Bluff" "the-bluff" [Bluff] Complete;
+    11 "L11.bluff-seat" Principle "The Bluff Seat" "the-bluff-seat" [Bluff] Complete;
+    11 "L11.lie-principle" Principle "Lie Principle" "lie-principle" [Bluff] Complete;
+    11 "L11.self-bluff" Move "The Self-Bluff" "the-self-bluff" [SelfBluff] Complete;
+    11 "L11.bluff-through-clued" Move "Bluffs Through Already-Clued Cards" "bluffs-through-already-clued-cards" [Bluff] Complete;
+    11 "L11.bobs-truth" Principle "Bob's Truth Principle" "bobs-truth-principle-part-1" [Bluff] Complete;
+    11 "L11.cathys-connecting" Principle "Cathy's Connecting Principle" "cathys-connecting-principle-part-2" [Bluff] Complete;
+    11 "L11.guide" Principle "Guide Principle" "guide-principle" [GuidePrinciple] Complete;
+    11 "L11.occams-razor" Principle "Clue Interpretation & Occam's Razor" "clue-interpretation--occams-razor" [Prompt, Finesse, Bluff] Complete;
+    11 "L11.pang-of-guilt" Mistake "The Pang of Guilt" "the-pang-of-guilt" [PangOfGuilt] Complete;
+    11 "L11.layered-vs-bluff" Mistake "Mistaking a Layered Finesse for a Bluff" "mistaking-a-layered-finesse-for-a-bluff" [Bluff, LayeredFinesse] Complete;
+    11 "L11.bluff-prompts" Mistake "Bluff Prompts / Prompt Bluffs (Illegal)" "bluff-prompts--prompt-bluffs-illegal" [Bluff, Prompt] Complete;
+    11 "L11.queued-bluffs" Mistake "Queued Bluffs (Illegal)" "queued-bluffs-illegal" [Bluff] Complete;
 
     12 "L12.asymmetric-information" Principle "Assuming Asymmetric Information" "assuming-asymmetric-information" [] Missing;
     12 "L12.duplication-responsibility" Principle "Duplication Responsibility" "duplication-responsibility" [] Missing;

@@ -34,6 +34,9 @@ pub enum Reason {
     AnxietyPlay,
     /// A Gentleman's or Baton Discard (level 10).
     TransferDiscard,
+    /// A blind play the previous seat's clue just asked for (level 11 Guide Principle; a
+    /// bluff must be answered at once).
+    GuidedBlindPlay,
     /// A finessed card that duplicates a clued card is discarded (level 10).
     CertainDiscard,
     Fix,
@@ -138,6 +141,17 @@ fn emergency_discard(view: &View) -> Option<Decision> {
             reason: Reason::CertainDiscard,
         });
     }
+    // Guide Principle: the giver saw the position when it asked for the blind play, which
+    // must not wait for a signal discard (a bluff is only revealed by the play itself).
+    if let Some(card) = view
+        .next_play()
+        .filter(|&card| view.guided_blind_play(card))
+    {
+        return Some(Decision {
+            action: Action::Play(card),
+            reason: Reason::GuidedBlindPlay,
+        });
+    }
     if let Some(card) = view.anxiety_play() {
         return Some(Decision {
             action: Action::Play(card),
@@ -231,6 +245,9 @@ fn decide_ordinary(view: &View, scored: &mut Alternatives) -> Decision {
     let mut best_stall: Option<(StallKind, u8, Action, Evaluation)> = None;
     let mut best: Option<(Action, f64)> = None;
     let mut preferred: Option<(Action, Evaluation)> = None;
+    // The Pang of Guilt (level 11): a play clue that steals a teammate's bluff is the last
+    // resort among the preferred actions.
+    let mut guilty: Option<(Action, Evaluation)> = None;
     let mut best_fix: Option<(Action, f64)> = None;
     for action in candidates(view) {
         let stall = match action {
@@ -314,14 +331,14 @@ fn decide_ordinary(view: &View, scored: &mut Alternatives) -> Decision {
                 reason: Reason::SafeConventionAction,
             };
         }
-        if preferred
-            .as_ref()
-            .is_none_or(|(previous_action, previous)| {
-                !matches!(previous_action, Action::Play(_))
-                    && evaluation.priority > previous.priority
-            })
-        {
-            preferred = Some((action, evaluation));
+        let slot = match action {
+            Action::Clue { target, clue } if view.pang_of_guilt(target, clue) => &mut guilty,
+            _ => &mut preferred,
+        };
+        if slot.as_ref().is_none_or(|(previous_action, previous)| {
+            !matches!(previous_action, Action::Play(_)) && evaluation.priority > previous.priority
+        }) {
+            *slot = Some((action, evaluation));
         }
     }
     if let Some((action, _)) = best_fix {
@@ -351,6 +368,10 @@ fn decide_ordinary(view: &View, scored: &mut Alternatives) -> Decision {
     }
     // Unknown chop cards always carry some background risk; that alone must not replace
     // normal discards with weak clues.
+    let preferred = match (preferred, guilty) {
+        (Some(innocent), _) if innocent.1.priority > baseline => Some(innocent),
+        (innocent, guilty) => guilty.or(innocent),
+    };
     if let Some((action, evaluation)) = preferred
         && evaluation.urgent == 0.0
     {

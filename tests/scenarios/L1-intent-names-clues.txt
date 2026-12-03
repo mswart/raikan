@@ -3,6 +3,9 @@
 # rule: L2.finesse
 # The giver names what its clue means: a 5 save, a play clue on r1, and a finesse whose
 # r1 connection sits on the next player's finesse position.
+# Level 11 would read Alice's red clue as a finesse or a bluff on Bob (he only learns
+# "playable"), so the scenario stays at level 10.
+level 10
 hand 0: y1 y2 y3 y4 y5
 hand 1: r1 g2 g3 g4 p5
 hand 2: r2 b3 b4 p2 p3

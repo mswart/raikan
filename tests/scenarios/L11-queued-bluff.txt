@@ -1,0 +1,14 @@
+# rule: L11.queued-bluffs
+# Queued Bluffs are illegal. Cathy clues red to Alice, whose focus may need an r1 finesse
+# from Bob (Bob sees no r1, so in some readings he owes a blind play). Alice must not now
+# clue blue to Cathy's b3 (b2 missing) as a bluff on Bob: he might play his finesse
+# position for the red clue first, and the bluff would never resolve.
+level 11
+hand 0: r5 g1 b3 r3 r2
+hand 1: b1 g2 p4 p1 b4
+hand 2: g3 y1 b3 y2 y1
+draws: r1
+clue 0 1 blue
+play 1 1
+clue 2 0 red
+intent 0: clue 2 blue => play b3

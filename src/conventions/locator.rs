@@ -113,6 +113,283 @@ impl PlayEvaluation {
             .then_some(evaluation)
     }
 
+    /// A bluff reading (level 11): the bluff seat `seat` blind-plays `card`, its finesse
+    /// position, standing in for the next card of the focus suit; every other connecting
+    /// card is already clued or queued, so the focus is one-away from playable through
+    /// clued cards. Observers who see `card` need it to be playable and not the card it
+    /// stands in for (that would be a finesse).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn test_bluff(
+        view: &View,
+        identity: Identity,
+        giver: Seat,
+        receiver: Seat,
+        focus: CardId,
+        premarked: CardSet,
+        seat: Seat,
+        card: CardId,
+        context: ClueContext,
+    ) -> Option<Self> {
+        let mut evaluation = Self {
+            giver,
+            receiver,
+            focus,
+            identity,
+            steps: SmallVec::new(),
+            tier: if seat == receiver {
+                Tier::SelfFinesse
+            } else {
+                Tier::Direct
+            },
+            marked: CardSet::EMPTY,
+            excluded_finesses: SeatSet::EMPTY,
+            context,
+        };
+        evaluation
+            .resolve_bluff(view, premarked, seat, card)
+            .then_some(evaluation)
+    }
+
+    fn resolve_bluff(&mut self, view: &View, premarked: CardSet, seat: Seat, card: CardId) -> bool {
+        if !matches!(
+            view.play_state(self.identity),
+            PlayState::Normal | PlayState::Critical
+        ) {
+            return false;
+        }
+        self.marked = premarked;
+        self.marked.insert(self.focus);
+        self.marked.insert(card);
+        self.add_step(
+            view,
+            self.identity,
+            self.receiver,
+            self.focus,
+            StepKind::Focus,
+        );
+        let playable = view.playable_set();
+        let suit = view.variant.suit_of(self.identity);
+        let mut bluffed = false;
+        for rank in 1..view.variant.rank_of(self.identity) {
+            let previous = view.variant.identity(suit, rank);
+            if view.play_state(previous) == PlayState::Trash {
+                continue;
+            }
+            let steps = self.steps.len();
+            let known = self.known_connection(view, previous, FirstAction::NonSelf);
+            // Behind the bluffed card, our own clued card may be the connection: nothing is
+            // played, the bluff only identifies it (Bluffs Through Already-Clued Cards).
+            let own = if bluffed {
+                FirstAction::SelfPrompt
+            } else {
+                FirstAction::NonSelf
+            };
+            let connected = match known {
+                Some(found) => found,
+                None => self.own_connection(view, previous, own),
+            };
+            if !bluffed {
+                // The bluff stands in for the next card of the suit, which nobody holds
+                // clued or queued (a prompt would take precedence: bluff prompts are
+                // illegal; a copy clued in the giver's hand makes it a certain finesse),
+                // not even possibly in the bluff seat's own clued cards.
+                if known.is_some()
+                    || view.info[previous.index()].clued.is_some()
+                    || connected
+                    || self.steps.len() != steps
+                    || !playable.contains(previous)
+                    || view
+                        .identity(card)
+                        .is_some_and(|i| i == previous || !playable.contains(i))
+                    || (seat == view.me
+                        && view.state.hand(seat).iter().any(|&c| {
+                            let note = view.note(c);
+                            !self.marked.contains(c) && note.clued && note.belief.contains(previous)
+                        }))
+                {
+                    return false;
+                }
+                self.add_step(view, previous, seat, card, StepKind::Bluff);
+                bluffed = true;
+                continue;
+            }
+            // Further connecting cards are already clued: the bluff gives them information.
+            // The bluff seat itself is not prompted (a bluff must not look like a prompt).
+            if !connected
+                || self.steps[steps..]
+                    .iter()
+                    .any(|step| step.holder == seat || step.kind.is_blind())
+            {
+                return false;
+            }
+        }
+        bluffed
+    }
+
+    /// A connecting card for `previous` that needs no blind play, outside our own hand:
+    /// one an earlier clue queued, one everybody knows, or a clued card its holder can be
+    /// prompted on. `Some(false)`: the reading fails; `None`: none found.
+    fn known_connection(
+        &mut self,
+        view: &View,
+        previous: Identity,
+        allowed: FirstAction,
+    ) -> Option<bool> {
+        let me = view.me;
+        let n = view.num_seats();
+        // An earlier clue may already reserve this connecting card, even while its other
+        // meanings remain unresolved.
+        let queued = (0..n).map(|offset| me.after(offset, n)).find_map(|holder| {
+            view.state
+                .hand(holder)
+                .iter()
+                .rev()
+                .copied()
+                .find(|&c| {
+                    let note = view.note(c);
+                    note.promised.is_some()
+                        && !self.marked.contains(c)
+                        && note.belief.contains(previous)
+                        && if holder == me {
+                            note.belief.size() == 1
+                        } else {
+                            view.identity(c) == Some(previous)
+                        }
+                })
+                .map(|c| (holder, c))
+        });
+        if let Some((holder, card)) = queued {
+            self.marked.insert(card);
+            self.add_step(view, previous, holder, card, StepKind::Queued);
+            return Some(true);
+        }
+        let info = view.info[previous.index()];
+        // Everybody knows where it is.
+        if info.clued == Some(Clued::Everyone) {
+            if let Some((holder, card)) = info.locked
+                && view.state.hand(holder).contains(&card)
+            {
+                let note = view.note(card);
+                let kind = if note.play || note.delayed > 0 {
+                    StepKind::Queued
+                } else {
+                    StepKind::Prompt
+                };
+                self.add_step(view, previous, holder, card, kind);
+            }
+            return Some(true);
+        }
+        // Clued, but its holder does not know for sure.
+        if let Some(Clued::Holder(holder)) = info.clued {
+            match self.find_clued_card(view, holder, previous, allowed) {
+                Some(true) => return Some(true),
+                Some(false) => return Some(false),
+                None => {}
+            }
+        }
+        // A clued card this view sees but cannot identify (the root's own card in a kept
+        // seat view, known only by its hint) may be the connecting card: the seat sees
+        // it, so it prompts that card before looking for a finesse.
+        if info.clued.is_none()
+            && view.rule(Rule::Prompt)
+            && let Some((holder, card)) = view.others().find_map(|holder| {
+                self.pick_prompt(view, holder, previous, |c| {
+                    let note = view.note(c);
+                    !self.marked.contains(c)
+                        && note.clued
+                        && view.identity(c).is_none()
+                        && view.may_be(c, previous)
+                        && !note.play
+                        && note.delayed == 0
+                })
+                .map(|card| (holder, card))
+            })
+        {
+            self.marked.insert(card);
+            self.add_step(view, previous, holder, card, StepKind::Prompt);
+            return Some(true);
+        }
+        None
+    }
+
+    /// A connecting card for `previous` in our own hand that needs no blind play: a queued
+    /// clued card, or one we know (a prompt).
+    fn own_connection(&mut self, view: &View, previous: Identity, allowed: FirstAction) -> bool {
+        let me = view.me;
+        // Queued in our own hand. A delayed card that is only possibly `previous` is not
+        // queued as it: a prompt goes to the newest clued card that could be it.
+        let ones = view.variant.rank_identities(1);
+        let queued_own: SmallVec<[(u8, CardId); 6]> = view
+            .newest_first(me)
+            .filter(|&(_, c)| {
+                let note = view.note(c);
+                !self.marked.contains(c)
+                    && (note.clued || note.promised.is_some())
+                    && note.belief.contains(previous)
+                    && (self.giver != me || note.belief.size() == 1)
+                    && (note.play || (note.delayed > 0 && note.belief.size() == 1))
+            })
+            .collect();
+        let unknown_one = |c: CardId| {
+            ones.contains(previous)
+                && view.note(c).belief.soft.is_subset(ones)
+                && view.note(c).belief.size() > 1
+        };
+        if let Some(&(_, card)) = queued_own.iter().min_by_key(|&&(pos, c)| {
+            if ones.contains(previous) && view.note(c).belief.soft.is_subset(ones) {
+                view.one_order(me, c)
+            } else {
+                (0, pos)
+            }
+        }) {
+            // Of several unknown clued 1s, the next to play stands in for the connection;
+            // which of them it is stays open.
+            let interchangeable = unknown_one(card)
+                && queued_own
+                    .iter()
+                    .any(|&(_, other)| other != card && unknown_one(other));
+            self.marked.insert(card);
+            self.add_step(view, previous, me, card, StepKind::Queued);
+            self.steps.last_mut().expect("just added").interchangeable = interchangeable;
+            return true;
+        }
+        if allowed != FirstAction::NonSelf {
+            if view.rule(Rule::Prompt)
+                && let Some(card) = self.pick_prompt(view, me, previous, |card| {
+                    let note = view.note(card);
+                    (self.giver != me || note.belief.size() == 1)
+                        && note.clued
+                        && !self.marked.contains(card)
+                        && note.belief.contains(previous)
+                })
+            {
+                self.marked.insert(card);
+                self.add_step(view, previous, me, card, StepKind::Prompt);
+                return true;
+            }
+            return false;
+        }
+        for (_, card) in view.newest_first(me) {
+            let note = view.note(card);
+            if self.marked.contains(card)
+                || note.belief.size() != 1
+                || !note.belief.contains(previous)
+                || (note.clued && !self.prompt_matches(view, card, previous))
+            {
+                continue;
+            }
+            self.marked.insert(card);
+            let kind = if note.clued {
+                StepKind::Prompt
+            } else {
+                StepKind::Finesse
+            };
+            self.add_step(view, previous, me, card, kind);
+            return true;
+        }
+        false
+    }
+
     /// Whether `card` may be prompted as `previous` under the Free Choice rule.
     fn prompt_matches(&self, view: &View, card: CardId, previous: Identity) -> bool {
         match self.context.clue {
@@ -245,77 +522,10 @@ impl PlayEvaluation {
             if view.play_state(previous) == PlayState::Trash {
                 continue;
             }
-            // An earlier clue may already reserve this connecting card, even while its other
-            // meanings remain unresolved.
-            let queued = (0..n).map(|offset| me.after(offset, n)).find_map(|holder| {
-                view.state
-                    .hand(holder)
-                    .iter()
-                    .rev()
-                    .copied()
-                    .find(|&c| {
-                        let note = view.note(c);
-                        note.promised.is_some()
-                            && !self.marked.contains(c)
-                            && note.belief.contains(previous)
-                            && if holder == me {
-                                note.belief.size() == 1
-                            } else {
-                                view.identity(c) == Some(previous)
-                            }
-                    })
-                    .map(|c| (holder, c))
-            });
-            if let Some((holder, card)) = queued {
-                self.marked.insert(card);
-                self.add_step(view, previous, holder, card, StepKind::Queued);
-                continue;
-            }
-            let info = view.info[previous.index()];
-            // Everybody knows where it is.
-            if info.clued == Some(Clued::Everyone) {
-                if let Some((holder, card)) = info.locked
-                    && view.state.hand(holder).contains(&card)
-                {
-                    let note = view.note(card);
-                    let kind = if note.play || note.delayed > 0 {
-                        StepKind::Queued
-                    } else {
-                        StepKind::Prompt
-                    };
-                    self.add_step(view, previous, holder, card, kind);
-                }
-                continue;
-            }
-            // Clued, but its holder does not know for sure.
-            if let Some(Clued::Holder(holder)) = info.clued {
-                match self.find_clued_card(view, holder, previous, allowed) {
-                    Some(true) => continue,
-                    Some(false) => return false,
-                    None => {}
-                }
-            }
-            // A clued card this view sees but cannot identify (the root's own card in a kept
-            // seat view, known only by its hint) may be the connecting card: the seat sees
-            // it, so it prompts that card before looking for a finesse.
-            if info.clued.is_none()
-                && prompts
-                && let Some((holder, card)) = view.others().find_map(|holder| {
-                    self.pick_prompt(view, holder, previous, |c| {
-                        let note = view.note(c);
-                        !self.marked.contains(c)
-                            && note.clued
-                            && view.identity(c).is_none()
-                            && view.may_be(c, previous)
-                            && !note.play
-                            && note.delayed == 0
-                    })
-                    .map(|card| (holder, card))
-                })
-            {
-                self.marked.insert(card);
-                self.add_step(view, previous, holder, card, StepKind::Prompt);
-                continue;
+            match self.known_connection(view, previous, allowed) {
+                Some(true) => continue,
+                Some(false) => return false,
+                None => {}
             }
             // Finesse positions, from the seat before us backwards.
             if finesses {
@@ -401,76 +611,8 @@ impl PlayEvaluation {
                     }
                 }
             }
-            // Queued in our own hand. A delayed card that is only possibly `previous` is not
-            // queued as it: a prompt goes to the newest clued card that could be it.
-            let ones = view.variant.rank_identities(1);
-            let queued_own: SmallVec<[(u8, CardId); 6]> = view
-                .newest_first(me)
-                .filter(|&(_, c)| {
-                    let note = view.note(c);
-                    !self.marked.contains(c)
-                        && (note.clued || note.promised.is_some())
-                        && note.belief.contains(previous)
-                        && (self.giver != me || note.belief.size() == 1)
-                        && (note.play || (note.delayed > 0 && note.belief.size() == 1))
-                })
-                .collect();
-            let unknown_one = |c: CardId| {
-                ones.contains(previous)
-                    && view.note(c).belief.soft.is_subset(ones)
-                    && view.note(c).belief.size() > 1
-            };
-            if let Some(&(_, card)) = queued_own.iter().min_by_key(|&&(pos, c)| {
-                if ones.contains(previous) && view.note(c).belief.soft.is_subset(ones) {
-                    view.one_order(me, c)
-                } else {
-                    (0, pos)
-                }
-            }) {
-                // Of several unknown clued 1s, the next to play stands in for the connection;
-                // which of them it is stays open.
-                let interchangeable = unknown_one(card)
-                    && queued_own
-                        .iter()
-                        .any(|&(_, other)| other != card && unknown_one(other));
-                self.marked.insert(card);
-                self.add_step(view, previous, me, card, StepKind::Queued);
-                self.steps.last_mut().expect("just added").interchangeable = interchangeable;
+            if self.own_connection(view, previous, allowed) {
                 continue;
-            }
-            if allowed != FirstAction::NonSelf {
-                if prompts
-                    && let Some(card) = self.pick_prompt(view, me, previous, |card| {
-                        let note = view.note(card);
-                        (self.giver != me || note.belief.size() == 1)
-                            && note.clued
-                            && !self.marked.contains(card)
-                            && note.belief.contains(previous)
-                    })
-                {
-                    self.marked.insert(card);
-                    self.add_step(view, previous, me, card, StepKind::Prompt);
-                    continue 'rank_loop;
-                }
-            } else {
-                for (_, card) in view.newest_first(me) {
-                    let note = view.note(card);
-                    if self.marked.contains(card)
-                        || note.belief.size() != 1
-                        || !note.belief.contains(previous)
-                        || (note.clued && !self.prompt_matches(view, card, previous))
-                    {
-                        continue;
-                    }
-                    self.marked.insert(card);
-                    let kind = if note.clued {
-                        StepKind::Prompt
-                    } else {
-                        StepKind::Finesse
-                    };
-                    self.add_step(view, previous, me, card, kind);
-                    continue 'rank_loop;
-                }
             }
             if allowed == FirstAction::SelfFinesse
                 && finesses

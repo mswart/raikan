@@ -2,7 +2,7 @@
 
 use super::profile::Rule;
 use super::view::{PlayState, View};
-use crate::domain::{CardId, CardSet, ClueId, Seat};
+use crate::domain::{CardId, CardSet, ClueId, Identity, Seat};
 
 /// How much pressure a clue giver is under to stall. Ordered by severity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -234,22 +234,11 @@ impl View {
         if !self.rule(Rule::FiveStallFinesseException) || self.state.clue_tokens() < 2 {
             return false;
         }
-        let touched = self.visible_touched(target, clue);
-        let Some(focus) = self.clue_focus(target, touched) else {
-            return false;
-        };
-        let finesse_position = self
-            .newest_first(target)
-            .map(|(_, c)| c)
-            .find(|&c| !self.note(c).touched() && !self.note(c).play);
-        if finesse_position != Some(focus) || self.chop(target) == Some(focus) {
-            return false;
-        }
-        let Some(identity) = self.identity(focus) else {
+        let Some(identity) = self.playable_finesse_position_focus(target, clue) else {
             return false;
         };
         let rank = self.variant.rank_of(identity);
-        if !self.playable_set().contains(identity) || rank >= self.variant.num_ranks {
+        if rank >= self.variant.num_ranks {
             return false;
         }
         let successor = self
@@ -265,6 +254,56 @@ impl View {
                         .any(|&c| !self.note(c).clued && self.identity(c) == Some(successor))
                 })
         })
+    }
+
+    /// The identity of the focus of our play clue to `target` when it is a playable card on
+    /// the target's finesse position (not its chop).
+    fn playable_finesse_position_focus(&self, target: Seat, clue: ClueId) -> Option<Identity> {
+        let touched = self.visible_touched(target, clue);
+        let focus = self.clue_focus(target, touched)?;
+        let finesse_position = self
+            .newest_first(target)
+            .map(|(_, c)| c)
+            .find(|&c| !self.note(c).touched() && !self.note(c).play);
+        if finesse_position != Some(focus) || self.chop(target) == Some(focus) {
+            return None;
+        }
+        self.identity(focus)
+            .filter(|&identity| self.playable_set().contains(identity))
+    }
+
+    /// The Pang of Guilt (level 11): our play clue to `target` would directly clue a playable
+    /// card on its finesse position, which the seat before it (another teammate, with a
+    /// clue left) could get played with a bluff instead: a card one away from playable
+    /// sits unclued in a third hand.
+    pub fn pang_of_guilt(&self, target: Seat, clue: ClueId) -> bool {
+        if !self.rule(Rule::PangOfGuilt) || self.state.clue_tokens() < 2 {
+            return false;
+        }
+        let bluffer = target.after(self.num_seats() - 1, self.num_seats());
+        if bluffer == self.me
+            || bluffer == target
+            || self.playable_finesse_position_focus(target, clue).is_none()
+        {
+            return false;
+        }
+        let playable = self.playable_set();
+        let one_away = |identity: Identity| {
+            let rank = self.variant.rank_of(identity);
+            rank > 1
+                && playable.contains(
+                    self.variant
+                        .identity(self.variant.suit_of(identity), rank - 1),
+                )
+        };
+        self.others()
+            .filter(|&holder| holder != target && holder != bluffer)
+            .any(|holder| {
+                self.state
+                    .hand(holder)
+                    .iter()
+                    .any(|&c| !self.note(c).touched() && self.identity(c).is_some_and(one_away))
+            })
     }
 
     /// The Anxiety Play: locked at 0 clues with no known play or trash, play the card most

@@ -1,8 +1,7 @@
 //! Golden corpus: the complete replays of seeded self-play games, folded into one checksum
 //! per player count. First recorded when the new bot reproduced the legacy bot
 //! (identical replays for 2-4 players; see docs/parity.md); re-recorded after each
-//! intended behaviour change (last: a 2 connecting through one of several unknown clued 1s no longer
-//! identifies which 1 it is), so any
+//! intended behaviour change (last: level 11 bluffs at the default level), so any
 //! change of a decision shows up here. After an intended behaviour change, update the checksums with
 //! `RAIKAN_GOLDEN_PRINT=1 cargo test --release --test golden_selfplay -- --nocapture`.
 
@@ -14,12 +13,12 @@ const GAMES: u64 = 12;
 
 /// (variant, players, FNV-1a checksum of the replay URLs of seeds 0..GAMES)
 const EXPECTED: &[(&str, u8, u64)] = &[
-    ("No Variant", 2, 0x4b8dc91d19e9dc6f),
-    ("No Variant", 3, 0xec16dee92b4db9c4),
-    ("No Variant", 4, 0x63b9c032c0b674fe),
-    ("No Variant", 5, 0x65b12960f3f812cc),
-    ("Rainbow (6 Suits)", 3, 0x09eb424ee1edef4f),
-    ("Rainbow (6 Suits)", 4, 0x33ab07eebef8515c),
+    ("No Variant", 2, 0x473e994dd6b7ae55),
+    ("No Variant", 3, 0x164952c7a51fca7d),
+    ("No Variant", 4, 0xf4e06ef15e53b8fa),
+    ("No Variant", 5, 0x760dd40d8bc05ea8),
+    ("Rainbow (6 Suits)", 3, 0x7709edc77ed62cab),
+    ("Rainbow (6 Suits)", 4, 0xd1fa0bdbdda5e74b),
 ];
 
 fn checksum(variant: &str, players: u8) -> u64 {

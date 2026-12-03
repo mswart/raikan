@@ -1,0 +1,17 @@
+# rule: L11.bobs-truth, L11.lie-principle
+# Bob's Truth Principle: Alice clues red to Donald's r2. Cathy holds r1 on her finesse
+# position, so Bob assumes the finesse on Cathy, not a bluff on himself, and does not play.
+# Once Bob has acted otherwise, the bluff is off (Lie Principle) and Cathy plays into the
+# finesse.
+level 11
+hand 0: g3 y3 b4 p4
+hand 1: b1 y4 g2 p3
+hand 2: r1 g4 y2 p2
+hand 3: r2 b3 g5 p5
+clue 0 3 red
+note 1 1 1: ? unclued noplay
+not-action 1: play 1
+discard 1 4
+note 2 2 1: r1 promised play
+action 2: play 1
+play 2 1

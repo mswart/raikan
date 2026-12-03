@@ -1,0 +1,15 @@
+# rule: L11.bluff, L11.bluff-seat
+# Giving a Bluff: nothing is played and Alice sees no 1 in Cathy's hand, but Bob holds b1 on
+# finesse position. Alice clues red to Cathy's r2 (one-away): Bob, in her bluff seat, plays
+# the b1 into it, and Cathy then knows her red card is the r2 and keeps it.
+level 11
+hand 0: g3 y3 b4 p4 g4
+hand 1: b1 y4 g4 p3 g3
+hand 2: r2 y4 g5 b3 p3
+action 0: clue 2 red
+intent 0: clue 2 red => play r2 via bluff:r1@1
+clue 0 2 red
+action 1: play 1
+play 1 1
+note * 2 1: r2 clued noplay
+not-action 2: play 1

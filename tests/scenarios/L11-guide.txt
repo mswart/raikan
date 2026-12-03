@@ -1,0 +1,15 @@
+# rule: L11.guide
+# The Guide Principle: nothing is played. Alice clues red to Donald, touching r2. Bob sees
+# no r1 elsewhere: Alice wants a blind play from him (a finesse or a bluff). Cathy has a 5 on
+# chop, but Alice is guiding Bob: he blind-plays his finesse position (the r1) instead of
+# saving it.
+level 11
+hand 0: g3 y3 b4 p4
+hand 1: r1 y4 g4 p3
+hand 2: b2 y2 g2 p5
+hand 3: r2 y3 b3 g3
+clue 0 3 red
+note 1 1 1: ? promised play
+not-action 1: clue 2 5
+action 1: play 1
+play 1 1

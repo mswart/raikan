@@ -105,6 +105,7 @@ impl ClueIntent {
                         StepKind::Queued => "queued",
                         StepKind::Prompt => "prompt",
                         StepKind::Finesse => "finesse",
+                        StepKind::Bluff => "bluff",
                         StepKind::Focus => "focus",
                     };
                     let slot = view

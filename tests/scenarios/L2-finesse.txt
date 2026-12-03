@@ -1,5 +1,8 @@
 # rule: L2.finesse
 # Clue r2 while r1 sits on the next player's finesse position: that player blind-plays it.
+# From the bluff seat, level 11 reads the clue as a finesse or a bluff (Bob only learns
+# "playable"; see L11-bluff.txt), so the scenario stays at level 10.
+level 10
 hand 0: y1 y2 y3 y4 y5
 hand 1: r1 g2 g3 g4 b2
 hand 2: r2 b3 b4 p2 p3

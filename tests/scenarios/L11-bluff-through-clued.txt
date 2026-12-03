@@ -1,0 +1,20 @@
+# rule: L11.bluff-through-clued
+# Bluffs Through Already-Clued Cards: Donald 2-saves Cathy's r2. Alice clues red to Donald's
+# r3. Bob plays his finesse position, a b1: a bluff for r1. The red card is one-away through
+# Cathy's clued 2, which must therefore be r2; Donald's card is r3. Nobody plays them.
+level 11
+hand 0: g3 y3 b4 p5
+hand 1: b1 y4 g2 r5
+hand 2: y4 g4 r2 b3
+hand 3: r3 g5 p2 y2
+draws: y5
+clue 0 1 5
+clue 1 0 5
+discard 2 4
+clue 3 2 2
+clue 0 3 red
+note 1 1 1: ? promised play
+action 1: play 1
+play 1 1
+note * 2 4: r2 clued noplay
+note * 3 1: r3 clued noplay

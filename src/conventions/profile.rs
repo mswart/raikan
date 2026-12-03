@@ -10,7 +10,7 @@ use crate::variants::{CATALOGUE_REVISION, Variant};
 use std::hash::{Hash, Hasher};
 
 /// Highest H-Group level whose conventions are all implemented (strict profiles compile).
-pub const COMPLETE_LEVEL: u8 = 10;
+pub const COMPLETE_LEVEL: u8 = 11;
 
 /// Revision of the convention implementation; part of the profile digest.
 pub const CONVENTION_REVISION: u32 = 1;
@@ -82,6 +82,11 @@ pub enum Rule {
     BatonDiscard,
     SarcasticFinesse,
     CertainDiscard,
+    // level 11
+    Bluff,
+    SelfBluff,
+    GuidePrinciple,
+    PangOfGuilt,
 }
 
 /// What a rule implementation covers (see docs/architecture.md §6.4).
@@ -443,7 +448,7 @@ pub const RULES: &[RuleMeta] = &[
             "https://hanabi.github.io/variant-specific/rainbow#the-free-choice-finesse",
             Clue,
             Partial(
-                "receivers keep prompt and finesse readings when they cannot see the free choice; no Free Choice Bluff (level 11)",
+                "receivers keep prompt and finesse readings when they cannot see the free choice; no Free Choice Bluff",
             ),
         )
     },
@@ -673,6 +678,42 @@ pub const RULES: &[RuleMeta] = &[
         Complete,
     ),
     meta(
+        Bluff,
+        "L11.bluff",
+        11,
+        &[Finesse, LayeredFinesse],
+        "https://hanabi.github.io/level-11#the-bluff",
+        Clue,
+        Complete,
+    ),
+    meta(
+        SelfBluff,
+        "L11.self-bluff",
+        11,
+        &[Bluff, SelfFinesse],
+        "https://hanabi.github.io/level-11#the-self-bluff",
+        Clue,
+        Complete,
+    ),
+    meta(
+        GuidePrinciple,
+        "L11.guide",
+        11,
+        &[Bluff],
+        "https://hanabi.github.io/level-11#guide-principle",
+        Situation,
+        Complete,
+    ),
+    meta(
+        PangOfGuilt,
+        "L11.pang-of-guilt",
+        11,
+        &[Bluff],
+        "https://hanabi.github.io/level-11#the-pang-of-guilt",
+        Clue,
+        Complete,
+    ),
+    meta(
         AnxietyPlay,
         "L9.anxiety-play",
         9,
@@ -827,7 +868,7 @@ mod tests {
         assert!(l9.is_active(Rule::StallBurn));
         assert_ne!(l2.digest, l9.digest);
         assert!(matches!(
-            Profile::new(11, &variant, true),
+            Profile::new(12, &variant, true),
             Err(ProfileError::Incomplete { .. })
         ));
     }
@@ -852,19 +893,22 @@ mod tests {
         let l20 = Profile::new(20, &variant, false).unwrap();
         let l255 = Profile::new(255, &variant, false).unwrap();
         assert!(!l9.missing.contains(&"L8.positional-discard"));
-        assert!(!l9.missing.contains(&"L11.bluff"));
-        assert!(l20.missing.contains(&"L11.bluff"));
+        assert!(!l9.missing.contains(&"L12.selfish-clue"));
+        assert!(l20.missing.contains(&"L12.selfish-clue"));
+        assert!(!l20.missing.contains(&"L11.bluff"));
         assert!(l20.missing.contains(&"L20.no-information-finesse"));
         assert!(l255.missing.iter().any(|m| m.starts_with("L21+")));
         // same active rules, different promises: the digests differ
         let l10 = Profile::new(10, &variant, false).unwrap();
-        assert_eq!(l10.active, l20.active);
-        assert_ne!(l10.digest, l20.digest);
+        let l11 = Profile::new(11, &variant, false).unwrap();
+        assert_eq!(l11.active, l20.active);
+        assert_ne!(l11.digest, l20.digest);
         assert_ne!(l9.active, l10.active);
+        assert_ne!(l10.active, l11.active);
         assert_ne!(l20.digest, l255.digest);
         match Profile::new(20, &variant, true) {
             Err(ProfileError::Incomplete { missing, .. }) => {
-                assert!(missing.contains(&"L11.bluff"));
+                assert!(missing.contains(&"L12.selfish-clue"));
                 assert!(!missing.contains(&"L10.gentlemans-discard"));
             }
             other => panic!("strict level 20 must be refused: {other:?}"),

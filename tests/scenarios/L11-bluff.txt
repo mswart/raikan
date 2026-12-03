@@ -1,0 +1,15 @@
+# rule: L11.bluff, L11.bluff-seat, L11.cathys-connecting
+# The Bluff: nothing is played. Alice clues red to Cathy, touching r2 (one-away). Bob, in
+# Alice's bluff seat, sees no r1 and blind-plays his finesse position: a b1, which does not
+# connect to red. It was a bluff, so Cathy's card is the one-away r2: she does not play it.
+level 11
+hand 0: g3 y3 b4 p4 g4
+hand 1: b1 y4 g2 p3 r5
+hand 2: r2 y2 g5 b3 p2
+clue 0 2 red
+note 1 1 1: ? promised play
+note 2 2 1: r1,r2 clued noplay
+action 1: play 1
+play 1 1
+note * 2 1: r2 clued noplay
+not-action 2: play 1

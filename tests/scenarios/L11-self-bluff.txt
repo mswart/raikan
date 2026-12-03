@@ -1,0 +1,17 @@
+# rule: L11.self-bluff
+# The Self-Bluff: r1 is played. Alice clues 3 to Bob, touching r3. Nobody else holds r2, so
+# Bob blind-plays his finesse position. It is a b1, which does not connect to a 3: Bob was
+# bluffed, and his 3 is the one-away r3.
+level 11
+hand 0: g3 y3 b4 p4 g5
+hand 1: b1 r3 y4 g4 p4
+hand 2: r1 y2 b3 p2 b2
+draws: y5 g3
+clue 0 2 1
+clue 1 0 5
+play 2 1
+clue 0 1 3
+note 1 1 1: ? promised play
+action 1: play 1
+play 1 1
+note * 1 2: r3 clued noplay

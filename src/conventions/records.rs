@@ -24,8 +24,18 @@ pub enum StepKind {
     Queued,
     Prompt,
     Finesse,
+    /// A blind play from the bluff seat's finesse position (level 11): any playable card
+    /// that does not connect. `identity` is the card it stands in for.
+    Bluff,
     /// The clued card itself.
     Focus,
+}
+
+impl StepKind {
+    /// A play from a finesse position, whose card is not known to its holder.
+    pub fn is_blind(self) -> bool {
+        matches!(self, Self::Finesse | Self::Bluff)
+    }
 }
 
 /// One connecting play of a reading.
@@ -83,6 +93,38 @@ impl Hypothesis {
     pub fn pending_steps(&self) -> impl Iterator<Item = &Step> + Clone {
         self.steps.iter().filter(|step| !step.done)
     }
+
+    /// The pending bluff step, if this reading is a bluff.
+    pub fn bluff(&self) -> Option<&Step> {
+        self.pending_steps()
+            .find(|step| step.kind == StepKind::Bluff)
+    }
+
+    /// The reading is a bluff (its blind play has not happened yet).
+    pub fn is_bluff(&self) -> bool {
+        self.bluff().is_some()
+    }
+
+    /// Cathy's Connecting Principle: the blind play of `played` as `identity` connects to
+    /// this (finesse) reading: it is the reading's next play, as that identity, and no
+    /// further blind play is needed before the focus.
+    pub fn connects(&self, played: CardId, identity: Identity) -> bool {
+        let mut steps = self.pending_steps();
+        steps.next().is_some_and(|step| {
+            step.card == played && step.kind != StepKind::Bluff && step.identity == identity
+        }) && steps.all(|step| !step.kind.is_blind() && step.layers == 0)
+    }
+}
+
+/// A clue that turned out to be a bluff when the bluff seat blind-played an unrelated
+/// card: its surviving readings, with the blind play done. The focus and the clued cards
+/// it went through are identified, but nothing more is played.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ResolvedBluff {
+    pub turn: i16,
+    pub receiver: Seat,
+    pub focus: CardId,
+    pub hypotheses: Vec<Hypothesis>,
 }
 
 /// The record of one play clue: who gave it, which card it focused and its live readings.
@@ -178,6 +220,9 @@ pub struct HandEntry {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Interpretations {
     pub records: Vec<ClueRecord>,
+    /// Clues resolved as bluffs (turn and focus), so a giver can tell a resolved bluff
+    /// from a reading that died.
+    pub bluffed: Vec<(i16, CardId)>,
 }
 
 impl Interpretations {
@@ -213,7 +258,7 @@ impl Interpretations {
                     continue;
                 }
                 for step in hypothesis.pending_steps() {
-                    if step.kind == StepKind::Finesse && !reserved.contains(&step.card) {
+                    if step.kind.is_blind() && !reserved.contains(&step.card) {
                         reserved.push(step.card);
                     }
                 }
@@ -236,7 +281,8 @@ impl Interpretations {
         hand_after: &[HandEntry],
         ones: Option<IdentitySet>,
         prompt_like: IdentitySet,
-    ) {
+    ) -> Vec<ResolvedBluff> {
+        let resolved = self.resolve_bluffs(player, played, identity, successful);
         let prior_obligation = self
             .records
             .iter()
@@ -316,6 +362,82 @@ impl Interpretations {
             });
         }
         self.prune();
+        resolved
+    }
+
+    /// The bluff seat acted (level 11, Lie Principle): a bluff must be revealed by its very
+    /// next action. A successful blind play of the bluff card that connects to no finesse
+    /// reading (Cathy's Connecting Principle) resolves the clue as a bluff, also over a
+    /// layered finesse; any other action ends the bluff readings.
+    fn resolve_bluffs(
+        &mut self,
+        player: Seat,
+        played: CardId,
+        identity: Identity,
+        successful: bool,
+    ) -> Vec<ResolvedBluff> {
+        let mut resolved = Vec::new();
+        let mut index = 0;
+        while index < self.records.len() {
+            let record = &mut self.records[index];
+            if !record
+                .hypotheses
+                .iter()
+                .any(|h| h.bluff().is_some_and(|s| s.holder == player))
+            {
+                index += 1;
+                continue;
+            }
+            let bluffed = |h: &Hypothesis| {
+                h.expected_now().is_some_and(|s| {
+                    s.kind == StepKind::Bluff && s.card == played && s.identity != identity
+                })
+            };
+            let bluff = successful
+                && record.hypotheses.iter().any(bluffed)
+                && !record
+                    .hypotheses
+                    .iter()
+                    .any(|h| !h.is_bluff() && h.connects(played, identity));
+            if bluff {
+                record.hypotheses.retain(bluffed);
+                for hypothesis in &mut record.hypotheses {
+                    for step in &mut hypothesis.steps {
+                        if step.kind == StepKind::Bluff {
+                            step.done = true;
+                        }
+                    }
+                }
+                let record = self.records.remove(index);
+                self.bluffed.push((record.turn, record.focus));
+                resolved.push(ResolvedBluff {
+                    turn: record.turn,
+                    receiver: record.receiver,
+                    focus: record.focus,
+                    hypotheses: record.hypotheses,
+                });
+                continue;
+            }
+            record
+                .hypotheses
+                .retain(|h| h.bluff().is_none_or(|s| s.holder != player));
+            index += 1;
+        }
+        resolved
+    }
+
+    /// The bluff seat did something other than a blind play: its bluff readings end
+    /// (Lie Principle). Returns whether anything changed.
+    pub fn end_bluffs(&mut self, player: Seat) -> bool {
+        let mut changed = false;
+        for record in &mut self.records {
+            let previous = record.hypotheses.len();
+            record
+                .hypotheses
+                .retain(|h| h.bluff().is_none_or(|s| s.holder != player));
+            changed |= previous != record.hypotheses.len();
+        }
+        changed
     }
 
     /// A discarded card can no longer fulfil any reading.
@@ -331,6 +453,10 @@ impl Interpretations {
     /// A finessed card that gets clued becomes a prompt.
     pub fn on_clue(&mut self, touched: &[CardId]) {
         for record in &mut self.records {
+            // A bluff can only be a blind play, never a prompt.
+            record
+                .hypotheses
+                .retain(|h| h.bluff().is_none_or(|s| !touched.contains(&s.card)));
             for hypothesis in &mut record.hypotheses {
                 for step in &mut hypothesis.steps {
                     if !step.done && step.kind == StepKind::Finesse && touched.contains(&step.card)
@@ -346,7 +472,7 @@ impl Interpretations {
     /// A seat that was expected to play blind (or to answer a prompt as a third party) did
     /// something else: those readings die. Returns whether anything changed.
     pub fn on_non_play(&mut self, player: Seat) -> bool {
-        let mut changed = false;
+        let mut changed = self.end_bluffs(player);
         for record in &mut self.records {
             let active = record.active_meanings();
             let receiver = record.receiver;
@@ -365,11 +491,15 @@ impl Interpretations {
         changed
     }
 
+    /// Keep the readings whose pending steps are all `consistent`. A bluff step stands for
+    /// any playable card, so its nominal identity is not checked.
     pub fn retain_consistent<F: FnMut(&Step) -> bool>(&mut self, mut consistent: F) {
         for record in &mut self.records {
-            record
-                .hypotheses
-                .retain(|hypothesis| hypothesis.pending_steps().all(&mut consistent));
+            record.hypotheses.retain(|hypothesis| {
+                hypothesis
+                    .pending_steps()
+                    .all(|step| step.kind == StepKind::Bluff || consistent(step))
+            });
         }
         self.prune();
     }

@@ -117,6 +117,18 @@ impl View {
                 errors += 2;
             }
             let mut projected = self.state.stacks;
+            if let Some(bluff) = truth.bluff() {
+                // A bluff gets its blind play played; the focus stays one-away.
+                if bluff.holder != self.me && !finesse_cards.contains(&bluff.card) {
+                    finesse_cards.push(bluff.card);
+                }
+                match self.identity(bluff.card) {
+                    Some(identity) if play_on(&mut projected, self, identity) => {}
+                    Some(_) => errors += 2,
+                    None => {}
+                }
+                continue;
+            }
             for step in truth.pending_steps() {
                 if step.kind == StepKind::Finesse
                     && step.holder != self.me
@@ -425,12 +437,15 @@ impl View {
                 }
             }
         }
-        self.readings_survive(&views[0])
+        self.readings_survive(&views, receiver_offset)
     }
 
     /// Whether the true identity of every focus of this turn's clue is still among the
-    /// readings in `after` (our view at the end of the round).
-    fn readings_survive(&self, after: &View) -> bool {
+    /// readings in `views[0]` (our view at the end of the round). A bluff must have been
+    /// revealed as one, and the receiver (`views[receiver_offset]`) must read the focus as
+    /// its true identity.
+    fn readings_survive(&self, views: &[View], receiver_offset: usize) -> bool {
+        let after = &views[0];
         self.interpretations
             .records
             .iter()
@@ -442,6 +457,16 @@ impl View {
                 let Some(identity) = self.identity(record.focus) else {
                     return true;
                 };
+                if self.true_hypothesis(record).is_some_and(|h| h.is_bluff()) {
+                    let receiver = views.get(receiver_offset).unwrap_or(after);
+                    let note = receiver.note(record.focus);
+                    return after
+                        .interpretations
+                        .bluffed
+                        .contains(&(record.turn, record.focus))
+                        && note.belief.contains(identity)
+                        && !(note.play && !receiver.playable_set().contains(identity));
+                }
                 after.state.holder(record.focus).is_none()
                     || after.play_state(identity) == PlayState::Trash
                     || after.interpretations.records.iter().any(|remaining| {

@@ -2,6 +2,8 @@
 # Clandestine finesse: a 3 clue to Cathy's r3 finesses Bob, whose finesse position holds b2
 # before r2. Bob blind-plays b2, which also connects to a 3, so Cathy cannot tell r3 from
 # b3 yet and must wait; Bob knows he still owes the r2 on his next finesse position.
+# Level 11 would also read a bluff on Bob, so the scenario stays at level 10.
+level 10
 hand 0: p5 g4 y4 g3 r4
 hand 1: b2 r2 g2 y3 p3
 hand 2: r3 y2 p2 r1 b1

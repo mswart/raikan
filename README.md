@@ -38,7 +38,7 @@ custom ones included, and sends each game's rules with it; the bot builds its va
 these, so it needs no catalogue entry for the variant. Other special suits (pink,
 brown, null, prism, light pink, the other dark suits, …) and variant modifiers are
 refused unless `RAIKAN_EXPERIMENTAL_VARIANTS=1` is set. `RAIKAN_LEVEL=<n>` caps the
-H-Group level (default 10); `RAIKAN_SEARCH=fast|full` turns on the search (default off,
+H-Group level (default 11); `RAIKAN_SEARCH=fast|full` turns on the search (default off,
 see below). It uses Hanabi Live's current lobby and game-event protocol; spectators
 and replay viewers do not send moves.
 
@@ -90,10 +90,11 @@ only local host names and JSON requests, so other web pages cannot use it.
 with its coverage (complete, partial or missing); a profile compiled with
 `require_complete` refuses levels with gaps.
 
-Every convention of levels 1–10 is implemented for the standard game: a profile
-compiled with `require_complete` accepts every level up to 10 (the variant-specific
-Free Choice Finesse stays partial, see [Variants](#variants)). The default level cap
-is still 9. Levels 11 and above are not implemented.
+Every convention of levels 1–11 is implemented for the standard game: a profile
+compiled with `require_complete` accepts every level up to 11 (the variant-specific
+Free Choice Finesse stays partial and there is no Free Choice Bluff, see
+[Variants](#variants)). The default level cap is 11. Levels 12 and above are not
+implemented.
 
 | H-Group level | Status |
 | --- | --- |
@@ -107,6 +108,7 @@ is still 9. Levels 11 and above are not implemented.
 | [8 — End-Game](https://hanabi.github.io/level-8) | Implemented |
 | [9 — Stalling](https://hanabi.github.io/level-9) | Implemented |
 | [10 — Special Discards](https://hanabi.github.io/level-10) | Implemented |
+| [11 — Bluffs](https://hanabi.github.io/level-11) | Implemented |
 
 ### Level 1 — Fundamentals
 
@@ -335,6 +337,31 @@ signals are tested in [tests/endgame.rs](tests/endgame.rs).
 The level-10 discards live in [gentleman.rs](src/conventions/gentleman.rs). Because a
 known playable discard now reads as a Gentleman's Discard, level 10 replaces the level-7
 generation discard by it.
+
+### Level 11 — Bluffs
+
+* **Bluff:** Only the player right after the clue giver (the bluff seat) can be bluffed.
+  A play clue on a card one away from playable (possibly through cards already clued or
+  queued elsewhere) may ask that player to blind-play their finesse position. If the
+  card they play is playable but does not connect, the clue was a bluff: the clued card
+  is the one-away card, and nobody plays it yet. A blind play from bluff seat always
+  resolves at once (Lie Principle); when that player does anything else, the bluff
+  readings end.
+* **Self-Bluff:** With a rank clue, the receiver may itself be in bluff seat.
+* **Bob's Truth and Cathy's Connecting Principle:** The bluffed player assumes a finesse
+  on someone else when one is possible. A blind play from bluff seat that connects is a
+  finesse; one that does not is a bluff, not the first card of a layered finesse.
+* **Guide Principle:** A player asked for a blind play by the previous player plays it
+  even when the next player's chop looks endangered, and before any signal discard.
+* **Pang of Guilt:** The bot avoids directly cluing a playable card on finesse position
+  that the previous player could bluff out with a clue on a one-away card in a third
+  hand; it gives such a clue only when no other clue gains anything.
+* **Illegal bluffs:** The bot gives no bluff that could look like a prompt (a clued card
+  that might be the missing one takes precedence), no bluff on a player who may already
+  owe a blind play (queued bluffs), and no bluff through a tempo clue.
+
+Bluff readings are steps of kind `Bluff` in a clue record (see
+[locator.rs](src/conventions/locator.rs)); they resolve when the bluff seat acts.
 
 ### Implementation and search limits
 

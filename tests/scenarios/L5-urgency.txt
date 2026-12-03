@@ -2,6 +2,9 @@
 # Urgency Principle: Bob is finessed for r2 but first saves Cathy's critical y2 on chop.
 # That defers his blind play once: Dana keeps waiting instead of playing her red card as
 # r2, and Bob still owes the r2 on his next turn.
+# Level 11 would read Alice's clue as a finesse or a bluff on Bob (he only learns
+# "playable"), so the scenario stays at level 10.
+level 10
 hand 0: p5 y3 b4 p4
 hand 1: r2 g4 y4 b3
 hand 2: b2 g2 y2 r1

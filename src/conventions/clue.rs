@@ -201,7 +201,9 @@ impl View {
             && newly_clued.contains(focus)
             && !self.context.deferred.contains(giver)
             && {
+                // A bluff cannot be deferred (Lie Principle): only finesses make it urgent.
                 let mut probe = self.interpretations.clone();
+                probe.end_bluffs(giver);
                 probe.on_non_play(giver)
             };
         let skipped_finesse = giver == self.me
@@ -212,6 +214,7 @@ impl View {
             });
         if urgent {
             self.context.deferred.insert(giver);
+            self.interpretations.end_bluffs(giver);
         } else {
             self.context.deferred.remove(giver);
             self.interpretations.on_non_play(giver);
@@ -429,7 +432,7 @@ impl View {
                 error += 1;
             }
             note.play = true;
-            error += self.resolve_play_clue(giver, receiver, focus, touched, clue);
+            error += self.resolve_play_clue(giver, receiver, focus, touched, clue, false);
             self.refresh_derived();
             self.refresh_clued_cards();
             self.last_rule = "L1.play-clue";
@@ -517,7 +520,7 @@ impl View {
                 } else {
                     self.last_rule = "L1.play-clue";
                     self.note_mut(card).play = true;
-                    error += self.resolve_play_clue(giver, receiver, card, touched, clue);
+                    error += self.resolve_play_clue(giver, receiver, card, touched, clue, true);
                 }
                 if let Some(single) = self.note(card).belief.identity()
                     && (receiver == self.me || identity == Some(single))
@@ -640,8 +643,45 @@ impl View {
         }]
     }
 
+    /// The bluff seat of a clue and its finesse position card, if the clue may be a bluff
+    /// (level 11): only the seat right after the giver can be bluffed (Bluff Seat), only
+    /// if it has no blind play pending (a queued bluff would not be revealed at once), and
+    /// a bluff of the receiver itself (Self-Bluff) needs a rank clue.
+    fn bluff_seat_card(&self, giver: Seat, receiver: Seat, clue: ClueId) -> Option<(Seat, CardId)> {
+        if !self.rule(Rule::Bluff) {
+            return None;
+        }
+        let seat = giver.after(1, self.num_seats());
+        if seat == giver
+            || (seat == receiver
+                && !(self.rule(Rule::SelfBluff)
+                    && matches!(self.variant.clue_value(clue), ClueValue::Rank(_))))
+        {
+            return None;
+        }
+        // Queued Bluffs are illegal: a seat that may already owe a blind play (in any live
+        // reading, as far as this view can tell) would play that first.
+        let hand = self.state.hand(seat);
+        if hand.iter().any(|&c| {
+            let note = self.note(c);
+            !note.clued && note.promised.is_some()
+        }) || self.interpretations.records.iter().any(|record| {
+            record.for_seat(seat, self.known_focus(record)).any(|h| {
+                h.pending_steps()
+                    .any(|step| step.holder == seat && step.kind.is_blind())
+            })
+        }) {
+            return None;
+        }
+        self.newest_first(seat)
+            .map(|(_, c)| c)
+            .find(|&c| !self.note(c).touched())
+            .map(|card| (seat, card))
+    }
+
     /// Record the readings of a play clue on `focus`. Returns convention errors when we are
-    /// the giver (the clue cannot be read correctly in time).
+    /// the giver (the clue cannot be read correctly in time). `new_focus`: the focus is
+    /// newly touched (a tempo clue is never a bluff).
     pub(super) fn resolve_play_clue(
         &mut self,
         giver: Seat,
@@ -649,6 +689,7 @@ impl View {
         focus: CardId,
         premarked: CardSet,
         clue: ClueId,
+        new_focus: bool,
     ) -> u8 {
         let mut error = 0;
         let contexts = self.clue_contexts(receiver, clue, premarked);
@@ -767,6 +808,26 @@ impl View {
                 }
             }
         }
+        // Bluffs (level 11): the seat right after the giver blind-plays its finesse position
+        // on its very next turn; the focus is one-away from playable. Read without the
+        // observer's own conclusions about the connecting cards: they assume a finesse.
+        if let Some((seat, card)) = self
+            .bluff_seat_card(giver, receiver, clue)
+            .filter(|_| new_focus)
+        {
+            for identity in candidates.iter() {
+                for &context in &contexts {
+                    if let Some(evaluation) = PlayEvaluation::test_bluff(
+                        self, identity, giver, receiver, focus, premarked, seat, card, context,
+                    ) {
+                        let hypothesis = evaluation.into_hypothesis(self);
+                        if !hypotheses.iter().any(|h| h.steps == hypothesis.steps) {
+                            hypotheses.push(hypothesis);
+                        }
+                    }
+                }
+            }
+        }
         // Sarcastic finesse (level 10): duplicating our own unknown clued card is fine when
         // the true reading needs a finesse; the receiver returns the copy afterwards.
         let sarcastic_finesse = self.rule(Rule::SarcasticFinesse)
@@ -781,7 +842,11 @@ impl View {
             if !hypotheses.iter().any(|h| h.steps == observed.steps) {
                 hypotheses.push(observed);
             }
-        } else if seen_focus.is_some() {
+        } else if seen_focus.is_some_and(|identity| {
+            !hypotheses
+                .iter()
+                .any(|h| h.is_bluff() && h.focus_identity == identity)
+        }) {
             error += 2;
         }
         if hypotheses.is_empty() {

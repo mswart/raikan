@@ -1,0 +1,12 @@
+# rule: L11.pang-of-guilt
+# The Pang of Guilt: nothing is played. Cathy's finesse position holds a b1, and Donald holds
+# an unclued r2 (one-away), so Bob could bluff the b1 out of Cathy with a red clue to Donald.
+# Alice does not steal that bluff by cluing the b1 directly; she gives the other play clue.
+level 11
+hand 0: g3 y3 b4 p4
+hand 1: y2 b3 b4 p2
+hand 2: b1 y4 g4 p3
+hand 3: r2 y3 g1 p4
+not-action 0: clue 2 blue
+not-action 0: clue 2 1
+action 0: clue 3 green

@@ -10,7 +10,9 @@ use smallvec::SmallVec;
 
 use super::belief::Belief;
 use super::profile::{Profile, Rule};
-use super::records::{ClueRecord, HandEntry, Hypothesis, Interpretations, Step, StepKind};
+use super::records::{
+    ClueRecord, HandEntry, Hypothesis, Interpretations, ResolvedBluff, Step, StepKind,
+};
 use crate::domain::{CardId, CardSet, Identity, IdentitySet, MAX_CARDS, MAX_IDENTITIES, Seat};
 use crate::engine::{self, Event, GameState};
 use crate::knowledge::{ConstraintStore, ConventionConstraint, KnownCards, PublicCards, Sight};
@@ -766,7 +768,7 @@ impl View {
         } else {
             IdentitySet::EMPTY
         };
-        self.interpretations.on_play(
+        let bluffs = self.interpretations.on_play(
             seat,
             card,
             identity,
@@ -775,6 +777,9 @@ impl View {
             ones,
             prompt_like,
         );
+        for bluff in &bluffs {
+            self.apply_bluff(bluff);
+        }
         if let Some(chop) = order_chop_move {
             self.notes[chop.index()].chop_moved = true;
         }
@@ -794,6 +799,32 @@ impl View {
         }
         self.refresh_derived();
         self.refresh_clued_cards();
+    }
+
+    /// A clue turned out to be a bluff (level 11): its focus is one of the one-away
+    /// identities of the surviving readings, and a clued card it went through has the
+    /// identity every surviving reading gives it. Nothing of it is played.
+    fn apply_bluff(&mut self, bluff: &ResolvedBluff) {
+        let mut cards: SmallVec<[(CardId, IdentitySet, usize); 6]> = SmallVec::new();
+        for hypothesis in &bluff.hypotheses {
+            for step in hypothesis.pending_steps() {
+                if step.interchangeable {
+                    continue;
+                }
+                match cards.iter_mut().find(|(card, _, _)| *card == step.card) {
+                    Some((_, identities, count)) => {
+                        identities.insert(step.identity);
+                        *count += 1;
+                    }
+                    None => cards.push((step.card, IdentitySet::single(step.identity), 1)),
+                }
+            }
+        }
+        for (card, identities, count) in cards {
+            if count == bluff.hypotheses.len() && self.state.holder(card).is_some() {
+                self.notes[card.index()].base.soft_limit(identities);
+            }
+        }
     }
 
     fn discarded(&mut self, seat: Seat, card: CardId, identity: Identity, event: &Event) {
@@ -1071,9 +1102,12 @@ impl View {
                         if step.interchangeable {
                             continue;
                         }
-                        note.belief.soft_limit(IdentitySet::single(step.identity));
-                        if step.kind == StepKind::Finesse
-                            || (holder == self.me && holder != record.receiver)
+                        note.belief.soft_limit(if step.kind == StepKind::Bluff {
+                            playable
+                        } else {
+                            IdentitySet::single(step.identity)
+                        });
+                        if step.kind.is_blind() || (holder == self.me && holder != record.receiver)
                         {
                             note.promised = Some(record.turn);
                         }
@@ -1108,9 +1142,14 @@ impl View {
                         {
                             seen |= 1 << index;
                             references[index] += 1;
-                            cards[index].insert(step.identity);
+                            if step.kind == StepKind::Bluff {
+                                // any playable card
+                                cards[index] |= playable;
+                            } else {
+                                cards[index].insert(step.identity);
+                            }
                             interchangeable[index] |= step.interchangeable;
-                            finesses[index] &= step.kind == StepKind::Finesse;
+                            finesses[index] &= step.kind.is_blind();
                             delays[index] = delays[index].max(earlier + step.layers);
                         }
                         earlier += 1 + step.layers;
@@ -1302,9 +1341,21 @@ impl View {
     }
 
     pub(super) fn matches_visible_hand(&self, hypothesis: &Hypothesis) -> bool {
+        let playable = self.playable_set();
         hypothesis.pending_steps().all(|step| {
             self.state.holder(step.card).is_some_and(|holder| {
-                if holder == self.me {
+                if step.kind == StepKind::Bluff {
+                    // a playable card that is not the one it stands in for
+                    let bluff = playable - IdentitySet::single(step.identity);
+                    if holder == self.me {
+                        self.notes[step.card.index()].belief.hard.intersects(bluff)
+                    } else {
+                        match self.identity(step.card) {
+                            Some(identity) => bluff.contains(identity),
+                            None => self.hints[step.card.index()].intersects(bluff),
+                        }
+                    }
+                } else if holder == self.me {
                     self.notes[step.card.index()]
                         .belief
                         .contains_hard(step.identity)
@@ -1321,26 +1372,44 @@ impl View {
             return None;
         }
         let identity = self.identity(record.focus)?;
-        record
+        self.truth(record, identity)
+    }
+
+    /// The reading of `record` that matches the visible hands, for a focus of `identity`:
+    /// the simplest one. A bluff is the truth when every other such reading also needs the
+    /// bluff seat to play (it would play its finesse position anyway, and bluffs take
+    /// precedence over layered finesses); otherwise the bluff seat assumes the other
+    /// reading and does not play (Bob's Truth Principle).
+    pub(super) fn truth<'a>(
+        &self,
+        record: &'a ClueRecord,
+        identity: Identity,
+    ) -> Option<&'a Hypothesis> {
+        let matching = record
             .hypotheses
             .iter()
-            .filter(|h| h.focus_identity == identity && self.matches_visible_hand(h))
-            .min_by_key(|h| h.tier)
+            .filter(|h| h.focus_identity == identity && self.matches_visible_hand(h));
+        if let Some(bluff) = matching.clone().find(|h| h.is_bluff()) {
+            let seat = bluff.bluff().expect("a bluff").holder;
+            return Some(
+                matching
+                    .filter(|h| !h.is_bluff() && !h.pending_steps().any(|s| s.holder == seat))
+                    .min_by_key(|h| h.tier)
+                    .unwrap_or(bluff),
+            );
+        }
+        matching.min_by_key(|h| h.tier)
     }
 
     /// Whether the seats between giver and receiver can disambiguate this clue before its
     /// receiver acts.
     pub(super) fn resolves_before_receiver(&self, record: &ClueRecord, identity: Identity) -> bool {
-        let Some(truth) = record
-            .hypotheses
-            .iter()
-            .filter(|h| h.focus_identity == identity && self.matches_visible_hand(h))
-            .min_by_key(|h| h.tier)
-        else {
+        let Some(truth) = self.truth(record, identity) else {
             return false;
         };
         let mut future = Interpretations {
             records: vec![record.clone()],
+            bluffed: Vec::new(),
         };
         let n = self.num_seats();
         let mut seat = record.giver.after(1, n);
@@ -1349,6 +1418,23 @@ impl View {
                 future.on_non_play(seat);
             }
             seat = seat.after(1, n);
+        }
+        if let Some(bluff) = truth.bluff() {
+            // The bluff seat's blind play reveals the bluff before anybody else acts, unless
+            // it connects to a finesse reading (Cathy's Connecting Principle). A self-bluff's
+            // receiver cannot see its card; how it reads the play is simulated by the giver.
+            let card = bluff.card;
+            let connects = self.identity(card).is_some_and(|played| {
+                record
+                    .hypotheses
+                    .iter()
+                    .any(|h| !h.is_bluff() && h.connects(card, played))
+            });
+            return !connects
+                && future
+                    .records
+                    .first()
+                    .is_some_and(|r| r.hypotheses.contains(truth));
         }
         future.records.first().is_some_and(|r| {
             r.active()

@@ -575,7 +575,7 @@ impl View {
         }
         let mut view = self.detached();
         view.exclude_clued_elsewhere_keeping(receiver, card, IdentitySet::EMPTY);
-        view.resolve_play_clue(giver, receiver, card, touched, clue);
+        view.resolve_play_clue(giver, receiver, card, touched, clue, true);
         let explained = view.interpretations.records.iter().any(|record| {
             record.turn == self.turn
                 && record.focus == card
