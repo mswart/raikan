@@ -152,6 +152,7 @@ impl View {
                     layers,
                     done: false,
                     known_play: false,
+                    interchangeable: false,
                 };
                 self.interpretations.add(ClueRecord {
                     turn: self.turn,

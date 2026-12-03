@@ -1,8 +1,8 @@
 //! Golden corpus: the complete replays of seeded self-play games, folded into one checksum
 //! per player count. First recorded when the new bot reproduced the legacy bot
 //! (identical replays for 2-4 players; see docs/parity.md); re-recorded after each
-//! intended behaviour change (last: a duplicated play yields to a finesse of the focus; since
-//! then re-recorded unchanged for hanab.live's replay URL format with recipes), so any
+//! intended behaviour change (last: a 2 connecting through one of several unknown clued 1s no longer
+//! identifies which 1 it is), so any
 //! change of a decision shows up here. After an intended behaviour change, update the checksums with
 //! `RAIKAN_GOLDEN_PRINT=1 cargo test --release --test golden_selfplay -- --nocapture`.
 
@@ -15,9 +15,9 @@ const GAMES: u64 = 12;
 /// (variant, players, FNV-1a checksum of the replay URLs of seeds 0..GAMES)
 const EXPECTED: &[(&str, u8, u64)] = &[
     ("No Variant", 2, 0x4b8dc91d19e9dc6f),
-    ("No Variant", 3, 0x58a762c4bd6bfff3),
+    ("No Variant", 3, 0xec16dee92b4db9c4),
     ("No Variant", 4, 0x63b9c032c0b674fe),
-    ("No Variant", 5, 0xde96d109b8147bcc),
+    ("No Variant", 5, 0x65b12960f3f812cc),
     ("Rainbow (6 Suits)", 3, 0x09eb424ee1edef4f),
     ("Rainbow (6 Suits)", 4, 0x33ab07eebef8515c),
 ];

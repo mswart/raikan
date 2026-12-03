@@ -694,7 +694,10 @@ impl View {
             None
         };
         if let Some(hypothesis) = &observed {
-            for step in hypothesis.pending_steps().filter(|s| s.holder != receiver) {
+            for step in hypothesis
+                .pending_steps()
+                .filter(|s| s.holder != receiver && !s.interchangeable)
+            {
                 let playable = view.playable_set();
                 let trash = view.trash_set();
                 let note = view.note_mut(step.card);

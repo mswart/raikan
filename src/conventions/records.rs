@@ -43,6 +43,10 @@ pub struct Step {
     /// A prompt on a card its holder already knew to play: that play would happen anyway,
     /// so it confirms nothing about this reading.
     pub known_play: bool,
+    /// Queued on one of several clued 1s of its holder that could all be this identity:
+    /// the clue says one of them is it, not which. The step times the chain (the 1s play in
+    /// order anyway) but does not identify its card.
+    pub interchangeable: bool,
 }
 
 /// One reading of a play clue.

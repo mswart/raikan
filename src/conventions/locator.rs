@@ -71,6 +71,7 @@ impl PlayEvaluation {
             layers: 0,
             done: false,
             known_play,
+            interchangeable: false,
         });
     }
 
@@ -403,7 +404,7 @@ impl PlayEvaluation {
             // Queued in our own hand. A delayed card that is only possibly `previous` is not
             // queued as it: a prompt goes to the newest clued card that could be it.
             let ones = view.variant.rank_identities(1);
-            if let Some((_, card)) = view
+            let queued_own: SmallVec<[(u8, CardId); 6]> = view
                 .newest_first(me)
                 .filter(|&(_, c)| {
                     let note = view.note(c);
@@ -413,16 +414,28 @@ impl PlayEvaluation {
                         && (self.giver != me || note.belief.size() == 1)
                         && (note.play || (note.delayed > 0 && note.belief.size() == 1))
                 })
-                .min_by_key(|&(pos, c)| {
-                    if ones.contains(previous) && view.note(c).belief.soft.is_subset(ones) {
-                        view.one_order(me, c)
-                    } else {
-                        (0, pos)
-                    }
-                })
-            {
+                .collect();
+            let unknown_one = |c: CardId| {
+                ones.contains(previous)
+                    && view.note(c).belief.soft.is_subset(ones)
+                    && view.note(c).belief.size() > 1
+            };
+            if let Some(&(_, card)) = queued_own.iter().min_by_key(|&&(pos, c)| {
+                if ones.contains(previous) && view.note(c).belief.soft.is_subset(ones) {
+                    view.one_order(me, c)
+                } else {
+                    (0, pos)
+                }
+            }) {
+                // Of several unknown clued 1s, the next to play stands in for the connection;
+                // which of them it is stays open.
+                let interchangeable = unknown_one(card)
+                    && queued_own
+                        .iter()
+                        .any(|&(_, other)| other != card && unknown_one(other));
                 self.marked.insert(card);
                 self.add_step(view, previous, me, card, StepKind::Queued);
+                self.steps.last_mut().expect("just added").interchangeable = interchangeable;
                 continue;
             }
             if allowed != FirstAction::NonSelf {

@@ -1066,14 +1066,17 @@ impl View {
                     }
                     if let Some(holder) = self.state.holder(step.card) {
                         let note = &mut self.notes[step.card.index()];
-                        note.belief.soft_limit(IdentitySet::single(step.identity));
                         note.delayed = note.delayed.max(delay);
+                        note.play = delay == 0;
+                        if step.interchangeable {
+                            continue;
+                        }
+                        note.belief.soft_limit(IdentitySet::single(step.identity));
                         if step.kind == StepKind::Finesse
                             || (holder == self.me && holder != record.receiver)
                         {
                             note.promised = Some(record.turn);
                         }
-                        note.play = delay == 0;
                     }
                 }
                 continue;
@@ -1093,6 +1096,7 @@ impl View {
                 let mut references = [0usize; 6];
                 let mut finesses = [true; 6];
                 let mut delays = [0u8; 6];
+                let mut interchangeable = [false; 6];
                 let meanings = relevant.len();
                 for hypothesis in &relevant {
                     let mut seen = 0u8;
@@ -1105,6 +1109,7 @@ impl View {
                             seen |= 1 << index;
                             references[index] += 1;
                             cards[index].insert(step.identity);
+                            interchangeable[index] |= step.interchangeable;
                             finesses[index] &= step.kind == StepKind::Finesse;
                             delays[index] = delays[index].max(earlier + step.layers);
                         }
@@ -1113,7 +1118,10 @@ impl View {
                 }
                 for (index, &card) in hand.iter().enumerate() {
                     let note = &mut self.notes[card.index()];
-                    if references[index] == meanings {
+                    if references[index] == meanings && interchangeable[index] {
+                        note.delayed = note.delayed.max(delays[index]);
+                        note.play = delays[index] == 0;
+                    } else if references[index] == meanings {
                         note.belief.soft_limit(cards[index]);
                         note.delayed = note.delayed.max(delays[index]);
                         if finesses[index] || (seat == self.me && seat != record.receiver) {
