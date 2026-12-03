@@ -289,7 +289,37 @@ impl PlayEvaluation {
         }
         // A clued card this view sees but cannot identify (the root's own card in a kept
         // seat view, known only by its hint) may be the connecting card: the seat sees
-        // it, so it prompts that card before looking for a finesse.
+        // it. Already queued to play (one of several clued 1s), the connection waits on
+        // that play; of several such cards the hint cannot tell which, so the next to play
+        // stands in for it.
+        if info.clued.is_none()
+            && let Some((holder, cards)) = view.others().find_map(|holder| {
+                let cards: SmallVec<[CardId; 6]> = view
+                    .newest_first(holder)
+                    .map(|(_, c)| c)
+                    .filter(|&c| {
+                        let note = view.note(c);
+                        !self.marked.contains(c)
+                            && note.clued
+                            && view.identity(c).is_none()
+                            && view.may_be(c, previous)
+                            && note.play
+                    })
+                    .collect();
+                (!cards.is_empty()).then_some((holder, cards))
+            })
+        {
+            let card = cards
+                .iter()
+                .copied()
+                .min_by_key(|&c| view.one_order(holder, c))
+                .expect("non-empty");
+            self.marked.insert(card);
+            self.add_step(view, previous, holder, card, StepKind::Queued);
+            self.steps.last_mut().expect("just added").interchangeable = cards.len() > 1;
+            return Some(true);
+        }
+        // Otherwise the seat prompts it before looking for a finesse.
         if info.clued.is_none()
             && view.rule(Rule::Prompt)
             && let Some((holder, card)) = view.others().find_map(|holder| {

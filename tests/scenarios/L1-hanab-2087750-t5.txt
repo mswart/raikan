@@ -1,0 +1,23 @@
+# rule: L1.play-clue
+# hanab.live game 2087750 (Black (6 Suits)), turn 5: Donald's purple clue on Bob's p2 connects
+# through one of Alice's clued 1s (Cathy sees it is the p1 in Alice's slot 1). Alice's kept
+# view of Cathy cannot identify Alice's 1s, and a hinted card already queued to play was no
+# connection for it: it finessed Cathy for the p1. Every play of Alice then forecast Cathy
+# misplaying her slot 1, so Alice gave the "emergency" purple clue on Cathy's p1 (a duplicate)
+# instead of playing a 1.
+# raikan explain 'https://hanab.live/replay-json/415khcuavpxluarwicjiq31dgnokazgfbfxlymnb0eqktuwvm2pshfpdrs,05pacaahpab6ac6adpadbakiadaabaaf1aeuadaae1adaasbaobacaagaajaan7acaaiCaeaa1badiabbaloacbatDabba5vacaa4bazaamCacaa8oaebawaa3vadaa2aaCaapaavaauba7uacba6aa9iaeaaDDaeaaLba07adbaBoadaaObax7acaaNaaAaaGaayaar,r-y-g-b-p-bk,' --turn 5 --search full
+variant Black (6 Suits)
+level 11
+search full
+hand 0: p1 r3 y3 g1
+hand 1: p4 b1 p2 r1
+hand 2: b3 r1 p1 g2
+hand 3: y5 r3 y4 p3
+draws: y4
+clue 0 1 1
+play 1 2
+clue 2 0 1
+clue 3 1 purple
+note 1 1 3: p2 delayed
+action 0: play 4
+not-action 0: clue 2 purple
