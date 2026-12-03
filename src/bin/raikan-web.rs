@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tungstenite::{
     ClientRequestBuilder, client::connect, http::Uri, protocol::Message, protocol::WebSocket,
-    stream::MaybeTlsStream,
+    protocol::frame::coding::CloseCode, stream::MaybeTlsStream,
 };
 
 fn main() -> ExitCode {
@@ -800,8 +800,8 @@ struct HanabClient {
     client: Socket,
     /// Reopens the connection after a server restart; `None` never reconnects.
     connect: Option<Connect>,
-    /// The server announced a restart (`serverRestart`): its close is expected and
-    /// followed by a reconnect.
+    /// The server announced a restart (`serverRestart`, `serverShutdown`, or a close
+    /// with code 1012 Service Restart): its close is followed by a reconnect.
     restart_announced: bool,
     user_id: usize,
     username: String,
@@ -843,8 +843,8 @@ const RECONNECT_FIRST_PAUSE: Duration = Duration::from_secs(1);
 const RECONNECT_MAX_PAUSE: Duration = Duration::from_secs(15);
 
 impl HanabClient {
-    /// Serve the connection until it closes. A close the server announced
-    /// (`serverRestart`) reconnects; any other close ends the bot.
+    /// Serve the connection until it closes. A close the server announced as a
+    /// restart reconnects; any other close ends the bot.
     fn run(&mut self) -> Result<(), String> {
         loop {
             self.receive();
@@ -914,7 +914,15 @@ impl HanabClient {
                             eprintln!("Failed to process WebSocket frame: {error}");
                         }
                     }
-                    Message::Close(frame) => println!("Server closed the connection: {frame:?}"),
+                    Message::Close(frame) => {
+                        println!("Server closed the connection: {frame:?}");
+                        // 1012 Service Restart / 1013 Try Again Later: back soon
+                        if frame.is_some_and(|frame| {
+                            matches!(frame.code, CloseCode::Restart | CloseCode::Again)
+                        }) {
+                            self.restart_announced = true;
+                        }
+                    }
                     _ => {
                         println!(
                             "Received unknown websocket message (implemented are text and ping): {message:?}"
@@ -966,7 +974,8 @@ impl HanabClient {
             "welcome" => self.on_welcome(json),
             "error" => self.on_error(json),
             "warning" => self.on_warning(json),
-            "serverRestart" => self.on_server_restart(json),
+            // the deployed server still sends serverShutdown (`{}`)
+            "serverRestart" | "serverShutdown" => self.on_server_restart(json),
 
             "chat" => self.on_chat(json),
             "chatList" => Ok(()),
@@ -2609,6 +2618,38 @@ mod protocol_tests {
         assert_eq!(list.len(), 1, "{list:?}");
         assert_eq!(list[0]["key"], "live-1");
         assert_eq!(list[0]["live"], true);
+    }
+
+    #[test]
+    fn server_shutdown_and_restart_close_codes_announce_a_restart() {
+        // as hanab.live sent it: serverShutdown, then close 1012 without TLS close_notify
+        let (mut bot, mut server) = connection();
+        let shutdown = json!({"event":"serverShutdown","data":{}});
+        server
+            .send(Message::Text(shutdown.to_string().into()))
+            .unwrap();
+        drop(server);
+        bot.receive();
+        assert!(bot.restart_announced);
+
+        // the close code alone announces it too
+        let (mut bot, mut server) = connection();
+        server
+            .close(Some(tungstenite::protocol::CloseFrame {
+                code: CloseCode::Restart,
+                reason: "Server maintenance".into(),
+            }))
+            .unwrap();
+        drop(server);
+        bot.receive();
+        assert!(bot.restart_announced);
+
+        // a normal close does not
+        let (mut bot, mut server) = connection();
+        server.close(None).unwrap();
+        drop(server);
+        bot.receive();
+        assert!(!bot.restart_announced);
     }
 
     #[test]
