@@ -27,7 +27,7 @@
 //!
 //! search options (every command that plays):
 //!   --search off|fast|full  --simulations N  --worlds W  --margin M  --min-gain G
-//!   --to-end-pace P  --search-seed S  --spread P  --threads N  --time-limit-ms MS
+//!   --to-end-pace P  --search-seed S  --spread P  --end-spread P  --threads N  --time-limit-ms MS
 //! ```
 
 use std::io::{self, BufRead};
@@ -92,7 +92,7 @@ fn parse_options(args: &[String]) -> Options {
     };
     let (mut simulations, mut worlds, mut margin) = (None, None, None);
     let (mut spread, mut threads, mut time_limit) = (None, None, None);
-    let (mut min_gain, mut to_end_pace) = (None, None);
+    let (mut min_gain, mut to_end_pace, mut end_spread) = (None, None, None);
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         let mut value = || {
@@ -150,6 +150,9 @@ fn parse_options(args: &[String]) -> Options {
             }
             "--spread" => {
                 spread = Some(value().parse().unwrap_or_else(|_| usage("invalid spread")))
+            }
+            "--end-spread" => {
+                end_spread = Some(value().parse().unwrap_or_else(|_| usage("invalid spread")))
             }
             "--threads" => {
                 threads = Some(
@@ -213,6 +216,9 @@ fn parse_options(args: &[String]) -> Options {
     if let Some(spread) = spread {
         options.search.partner_spread = spread;
     }
+    if let Some(end_spread) = end_spread {
+        options.search.end_spread = end_spread;
+    }
     if let Some(min_gain) = min_gain {
         options.search.min_gain = min_gain;
     }
@@ -245,7 +251,7 @@ fn usage(message: &str) -> ! {
     );
     eprintln!("  raikan serve [REPLAY]... [--listen ADDR] [--level L] [--search MODE]");
     eprintln!(
-        "  search: --search off|fast|full [--simulations N] [--worlds W] [--margin M] [--min-gain G] [--to-end-pace P] [--search-seed S] [--spread P] [--threads N] [--time-limit-ms MS]"
+        "  search: --search off|fast|full [--simulations N] [--worlds W] [--margin M] [--min-gain G] [--to-end-pace P] [--search-seed S] [--spread P] [--end-spread P] [--threads N] [--time-limit-ms MS]"
     );
     std::process::exit(2)
 }

@@ -1,0 +1,69 @@
+# rule: L8.end-game
+# hanab.live game 2088121, turn 54 (deck 2): Donald must play r2 and later r5, with Alice's
+# r3 and Cathy's r4 in between, so at most one of Bob and Cathy may draw before Donald's r2.
+# Bob's b5 can wait for the final round. Playing it now works only if Cathy stalls next (she
+# discarded); a clue works whatever Cathy does. The end-game rollouts must let teammates
+# deviate from the blueprint to tell the two apart.
+# raikan explain 'https://hanab.live/replay-json/415djpxfythadxnemwlurphmkgclqfgasvfupikvikrnowasqbbcu,05oaciadaajoadbabaafaarDacuaeaatDaeDabbaduaebamvadaawbavaaxaaq0adbazaa0ba1baeuad0abba4aa5ba21acaapaasaaiDabaa9aacbaBaalaaouaeaagaaFaaG7aeoaebauaaJiae1abba31ab7adaahbaIaaLaayiaeaak,r-y-g-b-ra,' --turn 54 --search full
+variant Rainbow
+level 11
+search full
+hand 0: m4 b1 y5 r4
+hand 1: y3 b5 m5 y1
+hand 2: g4 m4 r4 r1
+hand 3: g2 m3 g3 r5
+draws: m1 b3 b1 y3 g3 g1 y2 r3 g2 b2 y1 y2 r1 b4 m2 y1 m1 b1 y4 g1 m2 y4 g1 b3 g4 g5 m3 r1 b4 b2 r2 r2
+clue 0 1 yellow
+clue 1 2 red
+play 2 4
+clue 3 2 yellow
+discard 0 4
+play 1 4
+play 2 1
+clue 3 1 5
+clue 0 3 green
+play 1 1
+clue 2 3 5
+clue 3 0 5
+discard 0 3
+clue 1 3 green
+discard 2 2
+clue 3 2 2
+play 0 1
+discard 1 1
+play 2 1
+play 3 1
+clue 0 2 blue
+discard 1 1
+play 2 1
+discard 3 1
+discard 0 3
+clue 1 2 green
+clue 2 0 blue
+discard 3 1
+play 0 1
+discard 1 1
+clue 2 1 3
+play 3 2
+play 0 3
+play 1 2
+clue 2 0 5
+play 3 1
+play 0 4
+discard 1 1
+play 2 3
+play 3 3
+clue 0 3 green
+play 1 4
+play 2 1
+play 3 1
+clue 0 3 4
+clue 1 3 yellow
+discard 2 3
+play 3 1
+clue 0 3 red
+clue 1 0 3
+discard 2 3
+clue 3 0 3
+clue 0 2 4
+not-action 1: play 4

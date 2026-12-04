@@ -448,7 +448,10 @@ the root and estimates the rest:
    margin is configurable down to zero. The paired standard error only measures sampling
    noise, not the error of the leaf estimate, so the best candidate must also gain at
    least `min_gain` expected points, and both it and the blueprint's choice need enough
-   worlds (a time limit can stop the halving early).
+   worlds (a time limit can stop the halving early). Rollouts to the real end score the
+   final score itself, so `min_gain` does not apply to them; their teammates get the
+   partner model's `end_spread` instead, so a line that only works if a teammate stalls
+   loses to one that works whatever the teammate does.
 5. Worlds are evaluated in parallel with per-world seeds; the result does not depend on
    thread count.
 
@@ -567,6 +570,7 @@ time_limit_ms = 750    # omit for reproducible runs
 blueprint_margin = 1.0 # in standard errors; 0 = always take the best estimate
 min_gain = 0.25        # in expected points; the search must beat the blueprint by this
 to_end_pace = 0        # roll out to the end once pace < players + this
+end_spread = 0.1       # partner spread in rollouts to the end
 seed = 42              # otherwise derived from public history and turn
 
 [teammates]

@@ -815,8 +815,8 @@ fn rollout(
     action: Action,
 ) -> RolloutTrace {
     let views = search::rollout::seat_views(view, world);
-    let partners = search::rollout::Partners::for_world(config.partner_spread, seed, index);
     let to_end = search::plays_to_end(view, config);
+    let partners = search::rollout::Partners::for_world(config.spread(to_end), seed, index);
     let (leaf, steps) = search::simulate_traced(view, world, views, action, partners, to_end);
     let mut state = view.state;
     let hand = state

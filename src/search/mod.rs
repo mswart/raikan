@@ -61,6 +61,11 @@ pub struct SearchConfig {
     /// Probability that a teammate without a convention obligation does not take the
     /// blueprint's choice but one of its best alternatives (partner model, §7.1).
     pub partner_spread: f64,
+    /// The partner spread in rollouts that play to the real end (at least
+    /// `partner_spread`). In the end-game a line that only works if a teammate stalls is
+    /// worse than one that works whatever the teammate does; with deterministic teammates
+    /// both would score the same.
+    pub end_spread: f64,
     /// Threads for the rollouts of one decision. The result does not depend on it.
     pub threads: usize,
     /// Stop sequential halving after the round in which this time is exceeded. Decisions
@@ -86,9 +91,26 @@ impl SearchConfig {
             seed: None,
             epsilon: 0.02,
             partner_spread: 0.0,
+            end_spread: 0.1,
             threads: 1,
             time_limit: None,
         }
+    }
+
+    /// The partner spread of rollouts that play to the end (`to_end`) or not.
+    pub fn spread(&self, to_end: bool) -> f64 {
+        if to_end {
+            self.partner_spread.max(self.end_spread)
+        } else {
+            self.partner_spread
+        }
+    }
+
+    /// The smallest gain over the blueprint's choice that replaces it. Rollouts to the end
+    /// score the real final score, without the error of a leaf estimate that `min_gain`
+    /// guards against.
+    pub fn min_gain(&self, to_end: bool) -> f64 {
+        if to_end { 0.0 } else { self.min_gain }
     }
 
     pub fn enabled(&self) -> bool {

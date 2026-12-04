@@ -27,9 +27,13 @@ pub fn seat_views(root: &View, world: &World) -> Vec<View> {
                 Some(kept) => kept.detached(),
                 None => root.perspective(seat),
             };
-            for &card in root.state.hand(me) {
-                view.known.set(card, world.identity(card));
-            }
+            let ours: Vec<_> = root
+                .state
+                .hand(me)
+                .iter()
+                .map(|&card| (card, world.identity(card)))
+                .collect();
+            view.reveal(&ours);
             view
         })
         .collect()

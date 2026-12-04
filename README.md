@@ -497,6 +497,7 @@ Every command that plays accepts `--search off|fast|full` (default `off`: the bl
 policy alone) and the budget options `--simulations N`, `--worlds W`, `--margin M`,
 `--min-gain G` (default 0.25 expected points), `--to-end-pace P` (default 0) and
 `--search-seed S`, plus `--spread P` (the partner model's spread, default 0),
+`--end-spread P` (its spread in rollouts to the real end, default 0.1),
 `--threads N` (rollouts of one decision on N threads; the result does not depend on it)
 and `--time-limit-ms MS` (stop sequential halving early; no longer reproducible). The web
 client uses all cores and `RAIKAN_TIME_LIMIT_MS` (default 3000). With search on, each decision samples worlds from the bot's beliefs,
@@ -505,7 +506,8 @@ intended and they have a purpose: a new card clued, promised or chop moved, a ca
 stall, a valuable tempo clue or a fix) for one rotation of teammate moves (to the real
 end in the end-game, once pace drops below the number of players plus `P`) and replaces
 the blueprint's choice only when another candidate is better by more than `M` paired
-standard errors and by more than `G` expected points (architecture §7.4). A cut-off
+standard errors and by more than `G` expected points (architecture §7.4); rollouts to the
+real end score the final score itself, so there `G` does not apply. A cut-off
 rollout is scored by a linear estimate of the final score with hand-set weights;
 `fit-value` fits them per player count against blueprint games played to the end and
 `--out data/value-weights.json` makes the search use them (architecture §7.6; so far the

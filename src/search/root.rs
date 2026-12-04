@@ -208,13 +208,14 @@ struct Evaluator<'a> {
 
 impl<'a> Evaluator<'a> {
     fn new(view: &'a View, samples: &'a SampleSet, config: &SearchConfig, seed: u64) -> Self {
+        let to_end = plays_to_end(view, config);
         Self {
             view,
             samples,
-            spread: config.partner_spread,
+            spread: config.spread(to_end),
             seed,
             threads: config.threads.max(1),
-            to_end: plays_to_end(view, config),
+            to_end,
             base: (0..samples.worlds.len())
                 .map(|_| std::sync::OnceLock::new())
                 .collect(),
@@ -379,7 +380,7 @@ pub fn plan(view: &View, blueprint: &Decision, config: &SearchConfig) -> PlanRes
     let enough = n >= worlds.min(MIN_OVERRIDE_VISITS);
     if enough
         && difference > 0.0
-        && difference > config.min_gain
+        && difference > config.min_gain(to_end)
         && difference > config.blueprint_margin * stderr
     {
         let action = actions[best];

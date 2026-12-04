@@ -539,18 +539,34 @@ impl View {
 
     /// Learn identities of cards this seat sees but did not know yet.
     fn learn_seen(&mut self, identified: &[(CardId, Identity)]) {
-        let mut learned = false;
-        for &(card, identity) in identified {
-            if self.known.get(card).is_none() {
-                self.known.set(card, identity);
-                learned = true;
-            }
-        }
+        let new: SmallVec<[(CardId, Identity); 6]> = identified
+            .iter()
+            .copied()
+            .filter(|&(card, _)| self.known.get(card).is_none())
+            .collect();
         // That seat saw these cards all along: its good touch already counts them.
-        if learned {
+        if self.reveal(&new) {
             self.refresh_derived();
             self.refresh_clued_cards();
         }
+    }
+
+    /// Set the identities of cards this seat sees (another seat's cards our model could not
+    /// identify), with the eliminations the seat makes from them: once every copy of an
+    /// identity is visible, it is not in the seat's own hand. The derived notes are not
+    /// refreshed. Returns whether an identity changed.
+    pub fn reveal(&mut self, cards: &[(CardId, Identity)]) -> bool {
+        let mut learned: SmallVec<[Identity; 6]> = SmallVec::new();
+        for &(card, identity) in cards {
+            if self.known.get(card) != Some(identity) {
+                self.known.set(card, identity);
+                learned.push(identity);
+            }
+        }
+        for &identity in &learned {
+            self.track(identity);
+        }
+        !learned.is_empty()
     }
 
     /// Tell `view`, another seat's view, the clued cards of ours that our notes identify
