@@ -97,8 +97,8 @@ Card suit, clue colour, display colour and identity are four separate concepts.
 
 | Concept | Representation |
 | --- | --- |
-| Identity | `Identity(u8)` = dense index over suit × rank. At most 6 suits × 6 ranks (1–5 plus the up-or-down START card), so an `IdentitySet` is a `u64` bitset. |
-| Physical card | `CardId(u8)` = deck order. The deck has at most 60 cards, so a `CardSet` is also a `u64`. |
+| Identity | `Identity(u8)` = dense index over suit × rank. At most 8 suits × 6 ranks (1–5 plus the up-or-down START card), so an `IdentitySet` is a `u64` bitset. |
+| Physical card | `CardId(u8)` = deck order. The deck has at most 120 cards (8 suits of 15 with every rank abundant), so a `CardSet` is a `u128`. Per-card tables that views clone (`PublicCards`, a view's notes) are sized by the deck, not by the maximum. |
 | Clue | `ClueId(u8)` = dense index over the clues that exist in this variant. Suit and clue colour are *not* 1:1. |
 | Touch | One table `touch[ClueId] -> IdentitySet`. This is the only place a touch rule lives. |
 | Copies | `copies[Identity] -> u8` (default 3/2/2/2/1; one of each for dark suits; variant overrides). |
@@ -108,8 +108,9 @@ Card suit, clue colour, display colour and identity are four separate concepts.
 | Legal commands | `legal_commands(state)` — token limits, muted and alternating-clue variants; empty clues where the variant allows them. |
 | Capabilities | Queries such as multi-colour touch, colourless, unique copies, inverted. Convention rules key on these, never on variant names. |
 
-Verified against the hanab.live catalogue (all 2428 variants): the maxima are exactly 36
-identities (Up or Down, 6 suits) and 60 cards (6 suits), so both bitsets fit a `u64`.
+hanab.live's catalogue has variants of up to eight suits (2463 variants at the pinned
+revision); its largest deck has 120 cards (`Abundant Ones & … & Abundant Fives & Rainbow &
+Omni (8 Suits)`), and Up or Down with eight suits would have 48 identities.
 Touch is a pure function of (variant, suit index,
 rank, clue), including rainbow (`allClueColors`), white (`noClueColors`), pink
 (`allClueRanks`), brown (`noClueRanks`), prism, special ranks, funnels/chimneys and

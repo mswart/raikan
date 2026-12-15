@@ -24,30 +24,41 @@ pub enum Location {
 
 /// Public knowledge about every card: location, literal clue information and revealed
 /// identities. It reads nothing hidden, so it is the same for every viewpoint.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PublicCards {
-    location: [Location; MAX_CARDS],
-    /// Identities allowed by positive and negative clue touches.
-    literal: [IdentitySet; MAX_CARDS],
+    /// One entry per card of the deck. Sized by the deck rather than `MAX_CARDS`: views,
+    /// and so this, are cloned for every simulated action.
+    cards: Box<[PublicCard]>,
     /// Cards whose identity is public (played or discarded).
     pub revealed: CardSet,
     /// Cards positively touched by at least one clue.
     pub clued: CardSet,
+}
+
+/// Public knowledge about one card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct PublicCard {
+    location: Location,
+    /// Identities allowed by positive and negative clue touches.
+    literal: IdentitySet,
     /// Identities allowed by positive clues alone (negative information ignored).
-    positive: [IdentitySet; MAX_CARDS],
-    /// The clues (bit per `ClueId`) that positively touched each card.
-    touched_by: [u64; MAX_CARDS],
+    positive: IdentitySet,
+    /// The clues (bit per `ClueId`) that positively touched the card.
+    touched_by: u64,
 }
 
 impl PublicCards {
     pub fn new(variant: &Variant) -> Self {
+        let card = PublicCard {
+            location: Location::Deck,
+            literal: variant.all_identities(),
+            positive: variant.all_identities(),
+            touched_by: 0,
+        };
         Self {
-            location: [Location::Deck; MAX_CARDS],
-            literal: [variant.all_identities(); MAX_CARDS],
+            cards: vec![card; variant.num_cards() as usize].into(),
             revealed: CardSet::EMPTY,
             clued: CardSet::EMPTY,
-            positive: [variant.all_identities(); MAX_CARDS],
-            touched_by: [0; MAX_CARDS],
         }
     }
 
@@ -55,27 +66,29 @@ impl PublicCards {
     /// (needed to know the untouched cards of a clue).
     pub fn apply(&mut self, variant: &Variant, before: &GameState, event: &Event) {
         match *event {
-            Event::Draw { seat, card, .. } => self.location[card.index()] = Location::Hand(seat),
+            Event::Draw { seat, card, .. } => {
+                self.cards[card.index()].location = Location::Hand(seat)
+            }
             Event::Play {
                 card,
                 identity,
                 success,
                 ..
             } => {
-                self.location[card.index()] = if success {
+                self.cards[card.index()].location = if success {
                     Location::Played
                 } else {
                     Location::Discarded
                 };
                 if let Some(identity) = identity {
-                    self.literal[card.index()] = IdentitySet::single(identity);
+                    self.cards[card.index()].literal = IdentitySet::single(identity);
                     self.revealed.insert(card);
                 }
             }
             Event::Discard { card, identity, .. } => {
-                self.location[card.index()] = Location::Discarded;
+                self.cards[card.index()].location = Location::Discarded;
                 if let Some(identity) = identity {
-                    self.literal[card.index()] = IdentitySet::single(identity);
+                    self.cards[card.index()].literal = IdentitySet::single(identity);
                     self.revealed.insert(card);
                 }
             }
@@ -88,11 +101,11 @@ impl PublicCards {
                 let touch = variant.touch(clue);
                 for &card in before.hand(target) {
                     if touched.contains(card) {
-                        self.literal[card.index()] &= touch;
-                        self.positive[card.index()] &= touch;
-                        self.touched_by[card.index()] |= 1 << clue.0;
+                        self.cards[card.index()].literal &= touch;
+                        self.cards[card.index()].positive &= touch;
+                        self.cards[card.index()].touched_by |= 1 << clue.0;
                     } else {
-                        self.literal[card.index()] -= touch;
+                        self.cards[card.index()].literal -= touch;
                     }
                 }
                 self.clued |= touched;
@@ -102,22 +115,22 @@ impl PublicCards {
     }
 
     pub fn location(&self, card: CardId) -> Location {
-        self.location[card.index()]
+        self.cards[card.index()].location
     }
 
     /// Identities allowed by positive clues alone.
     pub fn positive(&self, card: CardId) -> IdentitySet {
-        self.positive[card.index()]
+        self.cards[card.index()].positive
     }
 
     /// The clues that positively touched `card`, one bit per `ClueId`.
     pub fn touched_by(&self, card: CardId) -> u64 {
-        self.touched_by[card.index()]
+        self.cards[card.index()].touched_by
     }
 
     /// Identities allowed by clues alone.
     pub fn literal(&self, card: CardId) -> IdentitySet {
-        self.literal[card.index()]
+        self.cards[card.index()].literal
     }
 }
 
@@ -151,7 +164,7 @@ impl Sight {
 }
 
 /// Identities of the cards a concrete observer has seen (its own sight, or a sampled world).
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct KnownCards {
     identities: [Option<Identity>; MAX_CARDS],
 }

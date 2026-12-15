@@ -203,9 +203,10 @@ fn teammate_predictions_do_not_depend_on_their_hidden_cards() {
     assert!(compared > 100, "only {compared} positions compared");
 }
 
-/// Variants with other stack rules, START cards, inverted suits and clue restrictions:
-/// the bot plays them without illegal moves (the conventions do not cover them), and the
-/// replay survives JSON and URL and reproduces the game.
+/// Variants with other stack rules, START cards, inverted suits and clue restrictions (the
+/// conventions do not cover them), and seven or eight suits with more than 64 cards: the
+/// bot plays them without illegal moves, and the replay survives JSON and URL and
+/// reproduces the game.
 #[test]
 fn engine_variants_play_and_replay() {
     use raikan::agent::{BotAgent, replay_prefix};
@@ -217,6 +218,11 @@ fn engine_variants_play_and_replay() {
         "Orange (6 Suits)",
         "Alternating Clues (5 Suits)",
         "Color Blind (5 Suits)",
+        "r-y-g-b-p-t-ra",
+        "r-y-g-b-p-t-ra-bk",
+        "r-y-g-b-p-t-ra-bk_updown",
+        "Abundant Ones & Abundant Twos & Abundant Threes & Abundant Fours & Abundant Fives \
+         & Rainbow & Omni (8 Suits)",
     ] {
         let variant = Variant::by_name(name).unwrap();
         for seed in 0..2 {

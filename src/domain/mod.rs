@@ -6,16 +6,17 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Maximum number of identities of any catalogue variant (6 suits × 6 ranks).
-pub const MAX_IDENTITIES: usize = 36;
-/// Maximum number of physical cards of any catalogue variant.
-pub const MAX_CARDS: usize = 60;
+/// Maximum number of identities of any variant (8 suits × 6 ranks).
+pub const MAX_IDENTITIES: usize = 48;
+/// Maximum number of physical cards of any variant (8 suits of 15 cards, every rank
+/// abundant).
+pub const MAX_CARDS: usize = 120;
 /// Maximum number of seats at a table.
 pub const MAX_SEATS: usize = 6;
 /// Maximum hand size (2–3 players with the "one extra card" option).
 pub const MAX_HAND: usize = 6;
 /// Maximum number of suits.
-pub const MAX_SUITS: usize = 6;
+pub const MAX_SUITS: usize = 8;
 
 /// A seat at the table, absolute (`0..n`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -67,23 +68,65 @@ impl ClueId {
     }
 }
 
-/// Iterator over the set bits of a `u64`, lowest first, mapped to an item type. Each step
+/// An unsigned integer that stores a bitset.
+pub trait Word: Copy + Eq {
+    const BITS: u32;
+    fn is_zero(self) -> bool;
+    fn count_ones(self) -> u32;
+    fn trailing_zeros(self) -> u32;
+    fn leading_zeros(self) -> u32;
+    /// The word without its lowest set bit.
+    fn without_lowest(self) -> Self;
+    /// The word without bit `index`.
+    fn without(self, index: u32) -> Self;
+}
+
+macro_rules! word {
+    ($word:ty) => {
+        impl Word for $word {
+            const BITS: u32 = <$word>::BITS;
+            fn is_zero(self) -> bool {
+                self == 0
+            }
+            fn count_ones(self) -> u32 {
+                <$word>::count_ones(self)
+            }
+            fn trailing_zeros(self) -> u32 {
+                <$word>::trailing_zeros(self)
+            }
+            fn leading_zeros(self) -> u32 {
+                <$word>::leading_zeros(self)
+            }
+            fn without_lowest(self) -> Self {
+                self & (self - 1)
+            }
+            fn without(self, index: u32) -> Self {
+                self & !(1 << index)
+            }
+        }
+    };
+}
+
+word!(u64);
+word!(u128);
+
+/// Iterator over the set bits of a word, lowest first, mapped to an item type. Each step
 /// clears one bit, so iterating costs one step per item rather than one per possible index.
 #[derive(Clone)]
-struct Bits<T> {
-    bits: u64,
+struct Bits<W, T> {
+    bits: W,
     item: fn(u8) -> T,
 }
 
-impl<T> Iterator for Bits<T> {
+impl<W: Word, T> Iterator for Bits<W, T> {
     type Item = T;
 
     fn next(&mut self) -> Option<T> {
-        if self.bits == 0 {
+        if self.bits.is_zero() {
             return None;
         }
         let index = self.bits.trailing_zeros() as u8;
-        self.bits &= self.bits - 1;
+        self.bits = self.bits.without_lowest();
         Some((self.item)(index))
     }
 
@@ -93,25 +136,27 @@ impl<T> Iterator for Bits<T> {
     }
 }
 
-impl<T> DoubleEndedIterator for Bits<T> {
+impl<W: Word, T> DoubleEndedIterator for Bits<W, T> {
     fn next_back(&mut self) -> Option<T> {
-        if self.bits == 0 {
+        if self.bits.is_zero() {
             return None;
         }
-        let index = 63 - self.bits.leading_zeros() as u8;
-        self.bits &= !(1u64 << index);
-        Some((self.item)(index))
+        let index = W::BITS - 1 - self.bits.leading_zeros();
+        self.bits = self.bits.without(index);
+        Some((self.item)(index as u8))
     }
 }
 
-impl<T> ExactSizeIterator for Bits<T> {}
-impl<T> std::iter::FusedIterator for Bits<T> {}
+impl<W: Word, T> ExactSizeIterator for Bits<W, T> {}
+impl<W: Word, T> std::iter::FusedIterator for Bits<W, T> {}
 
 macro_rules! bitset {
-    ($(#[$meta:meta])* $name:ident, $item:ident, $max:expr) => {
+    ($(#[$meta:meta])* $name:ident, $word:ty, $item:ident, $max:expr) => {
         $(#[$meta])*
         #[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-        pub struct $name(pub u64);
+        pub struct $name(pub $word);
+
+        const _: () = assert!($max <= <$word>::BITS as usize);
 
         impl $name {
             pub const EMPTY: Self = Self(0);
@@ -119,23 +164,23 @@ macro_rules! bitset {
             /// All items with an index below `n`.
             pub fn first(n: usize) -> Self {
                 debug_assert!(n <= $max);
-                if n >= 64 { Self(u64::MAX) } else { Self((1u64 << n) - 1) }
+                if n >= <$word>::BITS as usize { Self(<$word>::MAX) } else { Self((1 << n) - 1) }
             }
 
             pub fn single(item: $item) -> Self {
-                Self(1u64 << item.0)
+                Self((1 as $word) << item.0)
             }
 
             pub fn contains(self, item: $item) -> bool {
-                self.0 & (1u64 << item.0) != 0
+                self.0 & ((1 as $word) << item.0) != 0
             }
 
             pub fn insert(&mut self, item: $item) {
-                self.0 |= 1u64 << item.0;
+                self.0 |= (1 as $word) << item.0;
             }
 
             pub fn remove(&mut self, item: $item) {
-                self.0 &= !(1u64 << item.0);
+                self.0 &= !((1 as $word) << item.0);
             }
 
             pub fn len(self) -> usize {
@@ -162,7 +207,7 @@ macro_rules! bitset {
 
             /// The item with the highest index.
             pub fn max(self) -> Option<$item> {
-                if self.0 == 0 { None } else { Some($item(63 - self.0.leading_zeros() as u8)) }
+                if self.0 == 0 { None } else { Some($item((<$word>::BITS - 1 - self.0.leading_zeros()) as u8)) }
             }
 
             pub fn is_subset(self, other: Self) -> bool {
@@ -223,20 +268,24 @@ macro_rules! bitset {
 }
 
 bitset!(
-    /// A set of identities. Every catalogue variant has at most 36, so it fits a `u64`.
+    /// A set of identities. Every variant has at most 48, so it fits a `u64`.
     IdentitySet,
+    u64,
     Identity,
     MAX_IDENTITIES
 );
 bitset!(
-    /// A set of physical cards. Every catalogue variant has at most 60, so it fits a `u64`.
+    /// A set of physical cards. Seven or eight suits can have more than 64, so it is a
+    /// `u128`.
     CardSet,
+    u128,
     CardId,
     MAX_CARDS
 );
 bitset!(
     /// A set of seats.
     SeatSet,
+    u64,
     Seat,
     MAX_SEATS
 );
@@ -259,13 +308,18 @@ mod tests {
         set.remove(Identity(3));
         assert_eq!(set.single_item(), Some(Identity(35)));
         assert_eq!(IdentitySet::first(25).len(), 25);
-        assert_eq!(CardSet::first(60).len(), 60);
-        let cards: CardSet = [CardId(1), CardId(59)].into_iter().collect();
+        assert_eq!(CardSet::first(120).len(), 120);
+        let cards: CardSet = [CardId(1), CardId(59), CardId(119)].into_iter().collect();
         assert_eq!(
             cards.iter().collect::<Vec<_>>(),
-            vec![CardId(1), CardId(59)]
+            vec![CardId(1), CardId(59), CardId(119)]
         );
-        assert_eq!(cards.iter().next_back(), Some(CardId(59)));
+        assert_eq!(cards.iter().next_back(), Some(CardId(119)));
+        assert_eq!(cards.max(), Some(CardId(119)));
+        let mut cards = cards;
+        cards.remove(CardId(119));
+        assert!(!cards.contains(CardId(119)));
+        assert_eq!(cards.max(), Some(CardId(59)));
     }
 
     #[test]

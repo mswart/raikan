@@ -244,7 +244,7 @@ impl Variant {
             suit_jsons.push((suit, reversed));
         }
         if suit_jsons.len() > MAX_SUITS {
-            return Err(unsupported("more than six suits"));
+            return Err(unsupported("more than eight suits"));
         }
 
         let suits: Vec<SuitInfo> = suit_jsons
@@ -317,7 +317,7 @@ impl Variant {
             .collect();
         let num_identities = suits.len() * stride as usize;
         if num_identities > MAX_IDENTITIES {
-            return Err(unsupported("more than 36 card identities"));
+            return Err(unsupported("more than 48 card identities"));
         }
         let index = |suit: usize, rank: u8| {
             suit * stride as usize
@@ -344,7 +344,7 @@ impl Variant {
         }
         let num_cards: usize = copies.iter().map(|&c| c as usize).sum();
         if num_cards > MAX_CARDS {
-            return Err(unsupported("more than 60 cards"));
+            return Err(unsupported("more than 120 cards"));
         }
 
         let mut touch = Vec::with_capacity(clues.len());
@@ -1406,20 +1406,40 @@ mod tests {
     }
 
     #[test]
+    fn seven_and_eight_suits() {
+        // 70 cards, more than a u64 holds
+        let v = Variant::by_recipe("r-y-g-b-p-t-ra").unwrap();
+        assert_eq!(
+            (v.num_suits(), v.num_identities(), v.num_cards()),
+            (7, 35, 70)
+        );
+        assert!(v.convention_support().is_ok());
+        let v = Variant::by_recipe("r-y-g-b-p-t-ra-bk").unwrap();
+        assert_eq!((v.num_suits(), v.num_cards()), (8, 75));
+        assert!(v.convention_support().is_ok());
+        assert_eq!(v.deck_order().len(), 75);
+        // the largest decks: every rank abundant, and up or down with its START cards
+        let v = Variant::by_name(
+            "Abundant Ones & Abundant Twos & Abundant Threes & Abundant Fours & Abundant Fives \
+             & Rainbow & Omni (8 Suits)",
+        )
+        .unwrap();
+        assert_eq!(v.num_cards(), 120);
+        let v = Variant::by_recipe("r-y-g-b-p-t-ra-bk_updown").unwrap();
+        assert_eq!(v.num_identities(), 48);
+        let v = Variant::by_recipe(
+            "r-y-g-b-p-t-ra-bk_1abundant_2abundant_3abundant_4abundant_5abundant",
+        )
+        .unwrap();
+        assert_eq!(v.num_cards(), 7 * 15 + 5);
+    }
+
+    #[test]
     fn decks_beyond_the_engine_are_unsupported() {
-        for recipe in [
-            "r-y-g-b-p-t-ra",
-            "r-y-g-b-p-t-ra-bk",
-            "r-y-g-b-p-t_2abundant",
-        ] {
-            assert!(
-                matches!(
-                    Variant::by_recipe(recipe),
-                    Err(VariantError::Unsupported { .. })
-                ),
-                "{recipe}"
-            );
-        }
+        assert!(matches!(
+            Variant::by_recipe("r-y-g-b-p-t-ra-bk-wh"),
+            Err(VariantError::Unsupported { .. })
+        ));
     }
 
     #[test]

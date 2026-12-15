@@ -10,7 +10,7 @@ use smallvec::SmallVec;
 use crate::conventions::{
     DiscardSignal, PlayState, Rule, StallKind, StallSeverity, View, Worth, card_event,
 };
-use crate::domain::{CardId, ClueId, Identity, Seat};
+use crate::domain::{CardId, ClueId, Identity, MAX_IDENTITIES, Seat};
 use crate::engine::{Action, Event};
 
 const LOST_POINT_COST: f64 = 25.0;
@@ -505,7 +505,7 @@ fn evaluate(
 }
 
 /// Possible identities of our own card, weighted by unseen copies.
-fn own_card_outcomes(view: &View, card: CardId) -> SmallVec<[(Identity, u8); 36]> {
+fn own_card_outcomes(view: &View, card: CardId) -> SmallVec<[(Identity, u8); MAX_IDENTITIES]> {
     let note = view.note(card);
     let known = view.known_counts();
     let options = |hard: bool| {
@@ -524,7 +524,7 @@ fn own_card_outcomes(view: &View, card: CardId) -> SmallVec<[(Identity, u8); 36]
                     .saturating_sub(known[identity.index()]);
                 (possible && remaining > 0).then_some((identity, remaining))
             })
-            .collect::<SmallVec<[(Identity, u8); 36]>>()
+            .collect::<SmallVec<[(Identity, u8); MAX_IDENTITIES]>>()
     };
     let inferred = options(false);
     // Known duplicates can have an empty inference; literal information still supplies

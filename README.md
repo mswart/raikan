@@ -33,7 +33,8 @@ The web client supports one table at a time. It plays variants whose suits the
 conventions cover: plain suits (`No Variant`, 3–6 suits), rainbow, black, white and
 their dark forms gray and dark rainbow, alone or combined (e.g. `Rainbow (6 Suits)`,
 `Black`, `White (6 Suits)`, `Gray (6 Suits)`, `Dark Rainbow (6 Suits)`,
-`Black & Rainbow (6 Suits)`, `Rainbow & White`). hanab.live makes variants from recipes,
+`Black & Rainbow (6 Suits)`, `Rainbow & White`), with up to eight suits (such as the
+custom `r-y-g-b-p-t-ra-bk`). hanab.live makes variants from recipes,
 custom ones included, and sends each game's rules with it; the bot builds its variant from
 these, so it needs no catalogue entry for the variant. Other special suits (pink,
 brown, null, prism, light pink, the other dark suits, …) and variant modifiers are
@@ -390,7 +391,7 @@ recipes hanab.live had at the pinned revision, `--variant` and replays accept ei
 the older names ending in `(5 Suits)`), and a live game uses the rules the server sends.
 Replay exports and `replay-json` URLs name the variant by its recipe.
 
-The engine simulates every variant of up to six suits and 60 cards except the
+The engine simulates every variant of up to eight suits (the most hanab.live has) except the
 hidden-information variants (Throw It in a Hole, Cow and Pig, Duck): reversed suits, Up or Down (with START
 cards), Sudoku, orange (a play command on an orange card discards it and a discard
 command plays it; replays record the effect), alternating clues and empty clues (Color

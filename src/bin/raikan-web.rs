@@ -2332,17 +2332,62 @@ mod protocol_tests {
         );
     }
 
+    /// `custom_init` with plain ranks, white the right way up and `extra` suits after its
+    /// five.
+    fn init_with_suits(extra: &[(&str, Value)]) -> InitMessage {
+        let mut message = custom_init();
+        let rules = &mut message["variant"]["variant"];
+        for key in [
+            "specialRanks",
+            "criticalRanks",
+            "abundantRanks",
+            "id",
+            "recipe",
+        ] {
+            rules.as_object_mut().unwrap().remove(key);
+        }
+        rules["name"] = json!("Custom");
+        rules["suits"][4] = json!("White");
+        let names = rules["suits"].as_array_mut().unwrap();
+        names.extend(extra.iter().map(|(name, _)| json!(name)));
+        let suits = message["variant"]["suits"].as_array_mut().unwrap();
+        suits.extend(extra.iter().map(|(_, suit)| suit.clone()));
+        serde_json::from_value(message).unwrap()
+    }
+
+    #[test]
+    fn game_init_takes_seven_and_eight_suits() {
+        let purple = (
+            "Purple",
+            json!({"name":"Purple","id":"p","pip":"hanabiWhite5"}),
+        );
+        let teal = (
+            "Teal",
+            json!({"name":"Teal","id":"t","pip":"hanabiAltWhite6"}),
+        );
+        let black = (
+            "Black",
+            json!({"name":"Black","id":"bk","pip":"hanabiBlack","oneOfEach":true}),
+        );
+        let init = init_with_suits(&[purple.clone(), teal.clone()]);
+        let game = HanabGame::from_message(&init).unwrap();
+        assert_eq!((game.variant.num_suits(), game.state.deck_total), (7, 70));
+        let init = init_with_suits(&[purple, teal, black]);
+        let game = HanabGame::from_message(&init).unwrap();
+        assert_eq!((game.variant.num_suits(), game.state.deck_total), (8, 75));
+    }
+
     #[test]
     fn game_init_refuses_variants_beyond_the_engine_cleanly() {
-        let mut message = custom_init();
-        message["variant"]["variant"]["suits"] =
-            json!(["Red", "Yellow", "Green", "Blue", "Purple", "Teal", "White"]);
-        let suits = message["variant"]["suits"].as_array_mut().unwrap();
-        suits.push(json!({"name":"Purple","id":"p","pip":"hanabiWhite5"}));
-        suits.push(json!({"name":"Teal","id":"t","pip":"hanabiAltWhite6"}));
-        let init: InitMessage = serde_json::from_value(message).unwrap();
+        let suit = |name: &'static str, id: &str| (name, json!({"name":name,"id":id,"pip":"x"}));
+        let init = init_with_suits(&[
+            suit("Purple", "p"),
+            suit("Teal", "t"),
+            suit("Black", "bk"),
+            suit("Pink", "pi"),
+        ]);
         let reason = HanabGame::from_message(&init).err().unwrap();
-        assert!(reason.contains("more than six suits"), "{reason}");
+        assert!(reason.contains("more than eight suits"), "{reason}");
         let (mut bot, mut server) = connection();
         bot.process_message("gameInit", &custom_init().to_string())
             .unwrap();

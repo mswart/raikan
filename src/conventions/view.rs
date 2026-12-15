@@ -13,7 +13,7 @@ use super::profile::{Profile, Rule};
 use super::records::{
     ClueRecord, HandEntry, Hypothesis, Interpretations, ResolvedBluff, Step, StepKind,
 };
-use crate::domain::{CardId, CardSet, Identity, IdentitySet, MAX_CARDS, MAX_IDENTITIES, Seat};
+use crate::domain::{CardId, CardSet, Identity, IdentitySet, MAX_IDENTITIES, Seat};
 use crate::engine::{self, Event, GameState};
 use crate::knowledge::{ConstraintStore, ConventionConstraint, KnownCards, PublicCards, Sight};
 use crate::variants::Variant;
@@ -181,7 +181,7 @@ pub struct SarcasticTransfer {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Snapshot {
     pub turn: i16,
-    pub notes: Box<[CardNote; MAX_CARDS]>,
+    pub notes: Box<[CardNote]>,
     pub previous: Option<Arc<Snapshot>>,
 }
 
@@ -196,7 +196,7 @@ pub struct View {
     pub public: PublicCards,
     /// Identities this view can see.
     pub known: KnownCards,
-    pub notes: Box<[CardNote; MAX_CARDS]>,
+    pub notes: Box<[CardNote]>,
     pub interpretations: Interpretations,
     pub sarcastic: SmallVec<[SarcasticTransfer; 2]>,
     pub context: TurnContext,
@@ -217,7 +217,7 @@ pub struct View {
     pub(super) pending_receiver: Option<Box<View>>,
     /// In a kept seat view: possible identities of cards this seat sees but our model cannot
     /// identify (the root seat's own cards). Empty for every other card.
-    hints: Box<[IdentitySet; MAX_CARDS]>,
+    hints: Box<[IdentitySet]>,
 }
 
 /// Trace entries of a view. Clones (simulations) never inherit or extend a trace.
@@ -330,7 +330,9 @@ impl View {
             state: GameState::new(&variant, num_seats),
             public: PublicCards::new(&variant),
             known: KnownCards::default(),
-            notes: Box::new([CardNote::new(all); MAX_CARDS]),
+            // Sized by the deck rather than `MAX_CARDS`: views are cloned for every
+            // simulated action, and most decks are far smaller than the largest.
+            notes: vec![CardNote::new(all); variant.num_cards() as usize].into(),
             interpretations: Interpretations::default(),
             sarcastic: SmallVec::new(),
             context: TurnContext::default(),
@@ -342,7 +344,7 @@ impl View {
             trace: TraceLog::default(),
             seats: None,
             pending_receiver: None,
-            hints: Box::new([IdentitySet::EMPTY; MAX_CARDS]),
+            hints: vec![IdentitySet::EMPTY; variant.num_cards() as usize].into(),
             variant,
             profile,
             me,

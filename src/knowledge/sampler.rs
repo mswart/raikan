@@ -71,6 +71,9 @@ struct Table {
     table: Vec<Vec<f64>>,
     /// For each identity, the constrained cards whose domain contains it.
     holders: [u32; MAX_IDENTITIES],
+    /// Identities the table covers: those up to the last one with a copy left. The ones
+    /// after it can take no card, so the variant's size does not cost a layer each.
+    len: usize,
 }
 
 fn falling(n: u8, k: u32) -> f64 {
@@ -95,10 +98,11 @@ impl Table {
                 holders[identity.index()] |= 1 << bit;
             }
         }
+        let len = remaining.iter().rposition(|&r| r > 0).map_or(0, |i| i + 1);
         let size = 1usize << n;
-        let mut table = vec![vec![0.0; size]; MAX_IDENTITIES + 1];
-        table[MAX_IDENTITIES][full as usize] = 1.0;
-        for i in (0..MAX_IDENTITIES).rev() {
+        let mut table = vec![vec![0.0; size]; len + 1];
+        table[len][full as usize] = 1.0;
+        for i in (0..len).rev() {
             let (lower, upper) = table.split_at_mut(i + 1);
             let (current, next) = (&mut lower[i], &upper[0]);
             let r = remaining[i];
@@ -127,6 +131,7 @@ impl Table {
             cards,
             table,
             holders,
+            len,
         }
     }
 
@@ -144,7 +149,7 @@ impl Table {
         let full = (1u32 << self.cards.len()) - 1;
         let mut used = [0u8; MAX_IDENTITIES];
         let mut mask = 0u32;
-        for i in 0..MAX_IDENTITIES {
+        for i in 0..self.len {
             let total = self.table[i][mask as usize];
             let r = remaining[i];
             let free = self.holders[i] & !mask & full;
